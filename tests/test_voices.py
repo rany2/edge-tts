@@ -48,3 +48,11 @@ def test_find_without_filters_returns_all(manager: VoicesManager) -> None:
 def test_find_before_create_raises() -> None:
     with pytest.raises(RuntimeError):
         VoicesManager().find(Language="en")
+
+
+def test_create_returns_calling_subclass(sample_voices: list[Voice]) -> None:
+    class CustomVoicesManager(VoicesManager):
+        pass
+
+    manager = asyncio.run(CustomVoicesManager.create(custom_voices=sample_voices))
+    assert isinstance(manager, CustomVoicesManager)

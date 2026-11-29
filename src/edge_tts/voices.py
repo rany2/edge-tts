@@ -7,7 +7,7 @@ from typing import Any, Optional
 
 import aiohttp
 import certifi
-from typing_extensions import Unpack
+from typing_extensions import Self, Unpack
 
 from .constants import SEC_MS_GEC_VERSION, VOICE_HEADERS, VOICE_LIST
 from .drm import DRM
@@ -93,13 +93,11 @@ class VoicesManager:
         self.called_create: bool = False
 
     @classmethod
-    async def create(
-        cls, custom_voices: Optional[list[Voice]] = None
-    ) -> "VoicesManager":
+    async def create(cls, custom_voices: Optional[list[Voice]] = None) -> Self:
         """
         Creates a VoicesManager object and populates it with all available voices.
         """
-        self = VoicesManager()
+        self = cls()
         voices = await list_voices() if custom_voices is None else custom_voices
         self.voices = [
             {**voice, "Language": voice["Locale"].split("-")[0]} for voice in voices
