@@ -10,7 +10,7 @@ Copyright (c) 2014-2023 Christopher Down
 Copyright (c) 2025- rany <rany@riseup.net>
 
 This file is licensed under the MIT License (MIT).
-See the LICENSE-MIT file for details.
+See the LICENSE file for details.
 """
 
 import functools
