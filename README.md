@@ -39,6 +39,10 @@ edge_tts.Communicate("Hello, world!", "en-GB-SoniaNeural").save_sync("hello.mp3"
 
 See [`examples/`](/examples/) for async usage, streaming, subtitles and voice selection.
 
+## Troubleshooting
+
+See [`TROUBLESHOOTING.md`](TROUBLESHOOTING.md) for common errors, such as `NoAudioReceived`, and how to deal with them.
+
 ## Development
 
 ```bash
