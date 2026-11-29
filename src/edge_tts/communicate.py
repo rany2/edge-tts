@@ -1,23 +1,20 @@
 """Communicate with the service. Only the Communicate class should be used by
-end-users. The other classes and functions are for internal use only."""
+end-users."""
 
 import asyncio
 import concurrent.futures
 import json
-import ssl
-import time
-import uuid
 from collections.abc import AsyncGenerator, Generator
 from contextlib import AbstractContextManager, nullcontext
 from io import TextIOWrapper
 from queue import Queue
-from typing import Any, Optional, Union
+from typing import Optional, Union
 from xml.sax.saxutils import escape, unescape
 
 import aiohttp
-import certifi
 from typing_extensions import Literal
 
+from .config import TTSConfig
 from .constants import (
     DEFAULT_VOICE,
     MP3_BITRATE_BPS,
@@ -26,7 +23,6 @@ from .constants import (
     WSS_HEADERS,
     WSS_URL,
 )
-from .data_classes import TTSConfig
 from .drm import DRM
 from .exceptions import (
     NoAudioReceived,
@@ -34,299 +30,16 @@ from .exceptions import (
     UnknownResponse,
     WebSocketError,
 )
+from .network import SSL_CTX, ws_receive_timeout
+from .protocol import (
+    connect_id,
+    date_to_string,
+    get_headers_and_data,
+    mkssml,
+    ssml_headers_plus_data,
+)
+from .text import remove_incompatible_characters, split_text_by_byte_length
 from .typing import CommunicateState, TTSChunk
-
-_SSL_CTX = ssl.create_default_context(cafile=certifi.where())
-
-
-def get_headers_and_data(
-    data: bytes, header_length: int
-) -> tuple[dict[bytes, bytes], bytes]:
-    """
-    Returns the headers and data from the given data.
-
-    Args:
-        data (bytes): The data to be parsed.
-        header_length (int): The length of the header.
-
-    Returns:
-        tuple: The headers and data to be used in the request.
-    """
-    if not isinstance(data, bytes):
-        raise TypeError("data must be bytes")
-
-    headers = {}
-    for line in data[:header_length].split(b"\r\n"):
-        key, value = line.split(b":", 1)
-        headers[key] = value
-
-    return headers, data[header_length + 2 :]
-
-
-def remove_incompatible_characters(string: Union[str, bytes]) -> str:
-    """
-    The service does not support a couple character ranges.
-    Most important being the vertical tab character which is
-    commonly present in OCR-ed PDFs. Not doing this will
-    result in an error from the service.
-
-    Args:
-        string (str or bytes): The string to be cleaned.
-
-    Returns:
-        str: The cleaned string.
-    """
-    if isinstance(string, bytes):
-        string = string.decode("utf-8")
-    if not isinstance(string, str):
-        raise TypeError("string must be str or bytes")
-
-    chars: list[str] = list(string)
-
-    for idx, char in enumerate(chars):
-        code: int = ord(char)
-        if (0 <= code <= 8) or (11 <= code <= 12) or (14 <= code <= 31):
-            chars[idx] = " "
-
-    return "".join(chars)
-
-
-def connect_id() -> str:
-    """
-    Returns a UUID without dashes.
-
-    Returns:
-        str: A UUID without dashes.
-    """
-    return uuid.uuid4().hex
-
-
-def _find_last_newline_or_space_within_limit(text: bytes, limit: int) -> int:
-    """
-    Finds the index of the rightmost preferred split character (newline or space)
-    within the initial `limit` bytes of the text.
-
-    This helps find a natural word or sentence boundary for splitting, prioritizing
-    newlines over spaces.
-
-    Args:
-        text (bytes): The byte string to search within.
-        limit (int): The maximum index (exclusive) to search up to.
-
-    Returns:
-        int: The index of the last found newline or space within the limit,
-             or -1 if neither is found in that range.
-    """
-    # Prioritize finding a newline character
-    split_at = text.rfind(b"\n", 0, limit)
-    # If no newline is found, search for a space
-    if split_at < 0:
-        split_at = text.rfind(b" ", 0, limit)
-    return split_at
-
-
-def _find_safe_utf8_split_point(text_segment: bytes) -> int:
-    """
-    Finds the rightmost possible byte index such that the
-    segment `text_segment[:index]` is a valid UTF-8 sequence.
-
-    This prevents splitting in the middle of a multi-byte UTF-8 character.
-
-    Args:
-        text_segment (bytes): The byte segment being considered for splitting.
-
-    Returns:
-        int: The index of the safe split point. Returns 0 if no valid split
-             point is found (e.g., if the first byte is part of a multi-byte
-             sequence longer than the limit allows).
-    """
-    split_at = len(text_segment)
-    while split_at > 0:
-        try:
-            text_segment[:split_at].decode("utf-8")
-            # Found the largest valid UTF-8 sequence
-            return split_at
-        except UnicodeDecodeError:
-            # The byte at split_at-1 is part of an incomplete multi-byte char, try earlier
-            split_at -= 1
-
-    return split_at
-
-
-def _adjust_split_point_for_xml_entity(text: bytes, split_at: int) -> int:
-    """
-    Adjusts a proposed split point backward to prevent splitting inside an XML entity.
-
-    For example, if `text` is `b"this &amp; that"` and `split_at` falls between
-    `&` and `;`, this function moves `split_at` to the index before `&`.
-
-    Args:
-        text (bytes): The text segment being considered.
-        split_at (int): The proposed split point index, determined by whitespace
-                        or UTF-8 safety.
-
-    Returns:
-        int: The adjusted split point index. It will be moved to the '&'
-             if an unterminated entity is detected right before the original `split_at`.
-             Otherwise, the original `split_at` is returned.
-    """
-    while split_at > 0 and b"&" in text[:split_at]:
-        ampersand_index = text.rindex(b"&", 0, split_at)
-        # Check if a semicolon exists between the ampersand and the split point
-        if text.find(b";", ampersand_index, split_at) != -1:
-            # Found a terminated entity (like &amp;), safe to break at original split_at
-            break
-
-        # Ampersand is not terminated before split_at, move split_at to it
-        split_at = ampersand_index
-
-    return split_at
-
-
-def split_text_by_byte_length(
-    text: Union[str, bytes], byte_length: int
-) -> Generator[bytes, None, None]:
-    """
-    Splits text into chunks, each not exceeding a maximum byte length.
-
-    This function prioritizes splitting at natural boundaries (newlines, spaces)
-    while ensuring that:
-    1. No chunk exceeds `byte_length` bytes.
-    2. Chunks do not end with an incomplete UTF-8 multi-byte character.
-    3. Chunks do not split XML entities (like `&amp;`) in the middle.
-
-    Args:
-        text (str or bytes): The input text. If str, it's encoded to UTF-8.
-        byte_length (int): The maximum allowed byte length for any yielded chunk.
-                           Must be positive.
-
-    Yields:
-        bytes: Text chunks (UTF-8 encoded, stripped of leading/trailing whitespace)
-               that conform to the byte length and integrity constraints.
-
-    Raises:
-        TypeError: If `text` is not str or bytes.
-        ValueError: If `byte_length` is not positive, or if a split point
-                    cannot be determined (e.g., due to extremely small byte_length
-                    relative to character/entity sizes).
-    """
-    if isinstance(text, str):
-        text = text.encode("utf-8")
-    if not isinstance(text, bytes):
-        raise TypeError("text must be str or bytes")
-
-    if byte_length <= 0:
-        raise ValueError("byte_length must be greater than 0")
-
-    while len(text) > byte_length:
-        # Find the initial split point based on whitespace or UTF-8 boundary
-        split_at = _find_last_newline_or_space_within_limit(text, byte_length)
-
-        if split_at < 0:
-            ## No newline or space found, so we need to find a safe UTF-8 split point
-            split_at = _find_safe_utf8_split_point(text[:byte_length])
-
-        # Adjust the split point to avoid cutting in the middle of an xml entity, such as '&amp;'
-        split_at = _adjust_split_point_for_xml_entity(text, split_at)
-
-        if split_at < 0 or (split_at == 0 and not text[:1].isspace()):
-            # This should not happen if byte_length is reasonable,
-            # but guards against edge cases. Skipping a byte here would
-            # silently drop part of a character or entity.
-            raise ValueError(
-                "Maximum byte length is too small or "
-                "invalid text structure near '&' or invalid UTF-8"
-            )
-
-        # Yield the chunk
-        chunk = text[:split_at].strip()
-        if chunk:
-            yield chunk
-
-        # Prepare for the next iteration
-        # If split_at is 0, the text starts with whitespace that strip() would
-        # remove anyway, so advance by 1 to avoid an infinite loop
-        text = text[split_at if split_at > 0 else 1 :]
-
-    # Yield the remaining part
-    remaining_chunk = text.strip()
-    if remaining_chunk:
-        yield remaining_chunk
-
-
-def mkssml(tc: TTSConfig, escaped_text: Union[str, bytes]) -> str:
-    """
-    Creates a SSML string from the given parameters.
-
-    Args:
-        tc (TTSConfig): The TTS configuration.
-        escaped_text (str or bytes): The escaped text. If bytes, it must be UTF-8 encoded.
-
-    Returns:
-        str: The SSML string.
-    """
-    if isinstance(escaped_text, bytes):
-        escaped_text = escaped_text.decode("utf-8")
-
-    return (
-        "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='en-US'>"
-        f"<voice name='{tc.voice}'>"
-        f"<prosody pitch='{tc.pitch}' rate='{tc.rate}' volume='{tc.volume}'>"
-        f"{escaped_text}"
-        "</prosody>"
-        "</voice>"
-        "</speak>"
-    )
-
-
-def date_to_string() -> str:
-    """
-    Return Javascript-style date string.
-
-    Returns:
-        str: Javascript-style date string.
-    """
-    # %Z is not what we want, but it's the only way to get the timezone
-    # without having to use a library. We'll just use UTC and hope for the best.
-    # For example, right now %Z would return EEST when we need it to return
-    # Eastern European Summer Time.
-    return time.strftime(
-        "%a %b %d %Y %H:%M:%S GMT+0000 (Coordinated Universal Time)", time.gmtime()
-    )
-
-
-def ssml_headers_plus_data(request_id: str, timestamp: str, ssml: str) -> str:
-    """
-    Returns the headers and data to be used in the request.
-
-    Returns:
-        str: The headers and data to be used in the request.
-    """
-
-    return (
-        f"X-RequestId:{request_id}\r\n"
-        "Content-Type:application/ssml+xml\r\n"
-        f"X-Timestamp:{timestamp}Z\r\n"  # This is not a mistake, Microsoft Edge bug.
-        "Path:ssml\r\n\r\n"
-        f"{ssml}"
-    )
-
-
-def _ws_receive_timeout(receive_timeout: int) -> dict[str, Any]:
-    """Keyword arguments that apply receive_timeout to WebSocket reads.
-
-    Since aiohttp 3.10, ws_connect() replaces the session's sock_read timeout
-    with its own receive timeout (None by default) once the connection is
-    upgraded, so without this a silent server makes the stream hang forever.
-    """
-    if hasattr(aiohttp, "ClientWSTimeout"):  # aiohttp >= 3.11
-        return {
-            "timeout": aiohttp.ClientWSTimeout(
-                ws_receive=receive_timeout,
-                ws_close=10.0,  # aiohttp's default
-            )
-        }
-    return {"receive_timeout": receive_timeout}
 
 
 class Communicate:
@@ -483,8 +196,8 @@ class Communicate:
                 compress=15,
                 proxy=self.proxy,
                 headers=DRM.headers_with_muid(WSS_HEADERS),
-                ssl=_SSL_CTX,
-                **_ws_receive_timeout(self.receive_timeout),
+                ssl=SSL_CTX,
+                **ws_receive_timeout(self.receive_timeout),
             ) as websocket,
         ):
             await send_command_request()

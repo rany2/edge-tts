@@ -4,15 +4,10 @@ from xml.sax.saxutils import escape
 
 import pytest
 
-from edge_tts.communicate import (
-    Communicate,
-    get_headers_and_data,
-    mkssml,
-    remove_incompatible_characters,
-    split_text_by_byte_length,
-    ssml_headers_plus_data,
-)
-from edge_tts.data_classes import TTSConfig
+from edge_tts.communicate import Communicate
+from edge_tts.config import TTSConfig
+from edge_tts.protocol import get_headers_and_data, mkssml, ssml_headers_plus_data
+from edge_tts.text import remove_incompatible_characters, split_text_by_byte_length
 
 
 class TestGetHeadersAndData:

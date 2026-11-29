@@ -1,4 +1,4 @@
-"""Tests for the command line interface in edge_tts.util."""
+"""Tests for the command line interface in edge_tts.cli."""
 
 import asyncio
 from pathlib import Path
@@ -6,12 +6,11 @@ from unittest import mock
 
 import pytest
 
-from edge_tts.data_classes import UtilArgs
-from edge_tts.util import _run_tts, _should_show_progress
+from edge_tts.cli import CLIArgs, _run_tts, _should_show_progress
 
 
-def _make_args(**overrides: object) -> UtilArgs:
-    args = UtilArgs()
+def _make_args(**overrides: object) -> CLIArgs:
+    args = CLIArgs()
     args.text = "hello"
     args.voice = "en-US-EmmaMultilingualNeural"
     args.rate = "+0%"

@@ -1,11 +1,9 @@
-"""Data models for edge-tts."""
+"""Validated configuration for a TTS request."""
 
 # pylint: disable=too-few-public-methods
 
-import argparse
 import re
 from dataclasses import dataclass
-from typing import Optional
 
 from typing_extensions import Literal
 
@@ -75,19 +73,3 @@ class TTSConfig:
         self.validate_string_param("rate", self.rate, r"^[+-]\d+%$")
         self.validate_string_param("volume", self.volume, r"^[+-]\d+%$")
         self.validate_string_param("pitch", self.pitch, r"^[+-]\d+Hz$")
-
-
-class UtilArgs(argparse.Namespace):
-    """CLI arguments."""
-
-    text: str
-    file: str
-    voice: str
-    list_voices: bool
-    rate: str
-    volume: str
-    pitch: str
-    write_media: Optional[str]
-    write_subtitles: Optional[str]
-    proxy: Optional[str]
-    no_progress: bool
