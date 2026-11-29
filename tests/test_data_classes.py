@@ -69,3 +69,19 @@ class TestProsodyValidation:
     def test_non_str_rejected(self) -> None:
         with pytest.raises(TypeError):
             _config(rate=10)
+
+    @pytest.mark.parametrize(
+        "field, value",
+        [
+            ("rate", "+10%\n"),
+            ("volume", "-20%\n"),
+            ("pitch", "+5Hz\n"),
+        ],
+    )
+    def test_trailing_newline_rejected(self, field: str, value: str) -> None:
+        with pytest.raises(ValueError, match=field):
+            _config(**{field: value})
+
+    def test_voice_trailing_newline_rejected(self) -> None:
+        with pytest.raises(ValueError, match="voice"):
+            _config(voice=f"{LONG_PREFIX} (en-US, GuyNeural)\n")
