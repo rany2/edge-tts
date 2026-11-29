@@ -76,6 +76,11 @@ class TestCompose:
         srt = compose([_sub(1, 1, 3, "long"), _sub(2, 1, 2, "short")])
         assert srt.index("short") < srt.index("long")
 
+    def test_crlf_blank_line_does_not_split_a_cue(self) -> None:
+        assert compose([_sub(1, 0, 1, "foo\r\n\r\nbar")]) == (
+            "1\n00:00:00,000 --> 00:00:01,000\nfoo\nbar\n\n"
+        )
+
     @pytest.mark.parametrize(
         "bad",
         [_sub(0, 1, 2, "  "), _sub(0, -1, 2), _sub(0, 2, 2), _sub(0, 3, 2)],

@@ -48,7 +48,9 @@ def format_timestamp(delta: timedelta) -> str:
 def clean_content(content: str) -> str:
     """Strip leading/trailing blank lines and collapse blank lines inside,
     since a blank line ends an SRT block."""
-    return _BLANK_LINES.sub("\n", content.strip("\n"))
+    return _BLANK_LINES.sub(
+        "\n", content.replace("\r\n", "\n").replace("\r", "\n").strip("\n")
+    )
 
 
 def _is_useful(sub: Subtitle) -> bool:
