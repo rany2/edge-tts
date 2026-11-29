@@ -84,8 +84,6 @@ max-locals = 20
 max-statements = 55
 
 [tool.ruff.lint.per-file-ignores]
-# Example text is intentionally Chinese, with full-width punctuation.
-"examples/*" = ["RUF001"]
 # Platform-specific modules are imported only on the platform that has them.
 "src/edge_playback/*" = ["PLC0415"]
 
