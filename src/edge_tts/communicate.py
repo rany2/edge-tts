@@ -20,11 +20,14 @@ from .constants import (
     MP3_BITRATE_BPS,
     SEC_MS_GEC_VERSION,
     TICKS_PER_SECOND,
+    TROUBLESHOOTING_URL,
     WSS_HEADERS,
     WSS_URL,
 )
 from .drm import DRM
 from .exceptions import (
+    ConnectionClosedBeforeAudio,
+    IncompleteAudio,
     NoAudioReceived,
     UnexpectedResponse,
     UnknownResponse,
@@ -42,13 +45,53 @@ from .text import remove_incompatible_characters, split_text_by_byte_length
 from .typing import CommunicateState, TTSChunk
 
 
+def check_response(
+    received: tuple[str, ...],
+    *,
+    turn_ended: bool,
+    audio_was_received: bool,
+    close_code: Optional[int],
+) -> None:
+    """Raise if a turn with the service ended without complete audio."""
+    if not turn_ended:
+        details = (
+            f"close code {close_code}, received: "
+            f"{', '.join(received) if received else 'nothing'}"
+        )
+        if audio_was_received:
+            raise IncompleteAudio(
+                "The service closed the connection before it finished "
+                f"sending the audio, so the audio is truncated ({details}). "
+                f"See {TROUBLESHOOTING_URL}",
+                close_code=close_code,
+                received=received,
+            )
+        raise ConnectionClosedBeforeAudio(
+            "The service closed the connection before sending any audio "
+            f"({details}). This is usually a temporary problem with the "
+            "voice on the service side, or rate limiting or blocking of "
+            "your IP address; try again later, or use a different voice "
+            f"or network. See {TROUBLESHOOTING_URL}",
+            close_code=close_code,
+            received=received,
+        )
+    if not audio_was_received:
+        raise NoAudioReceived(
+            "The service finished the request without sending any audio. "
+            "The voice may not be able to speak this text (for example, "
+            "characters it can't pronounce) or may be unavailable. "
+            f"See {TROUBLESHOOTING_URL}",
+            received=received,
+        )
+
+
 class Communicate:
     """
     Communicate with the service.
     """
 
     # pylint: disable=too-many-arguments
-    def __init__(
+    def __init__(  # noqa: PLR0913
         self,
         text: str,
         voice: str = DEFAULT_VOICE,
@@ -61,6 +104,8 @@ class Communicate:
         proxy: Optional[str] = None,
         connect_timeout: Optional[int] = 10,
         receive_timeout: Optional[int] = 60,
+        max_retries: int = 2,
+        retry_delay: float = 1.0,
     ):
         # Validate TTS settings and store the TTSConfig object.
         self.tts_config = TTSConfig(voice, rate, volume, pitch, boundary)
@@ -97,6 +142,22 @@ class Communicate:
         if connector is not None and not isinstance(connector, aiohttp.BaseConnector):
             raise TypeError("connector must be aiohttp.BaseConnector")
         self.connector: Optional[aiohttp.BaseConnector] = connector
+
+        # Validate the retry parameters.
+        if (
+            not isinstance(max_retries, int)
+            or isinstance(max_retries, bool)
+            or max_retries < 0
+        ):
+            raise TypeError("max_retries must be a non-negative int")
+        if (
+            not isinstance(retry_delay, (int, float))
+            or isinstance(retry_delay, bool)
+            or retry_delay < 0
+        ):
+            raise TypeError("retry_delay must be a non-negative number")
+        self.max_retries: int = max_retries
+        self.retry_delay: float = float(retry_delay)
 
         # Store current state of TTS.
         self.state: CommunicateState = {
@@ -182,6 +243,13 @@ class Communicate:
         # don't receive any audio data.
         audio_was_received = False
 
+        # turn_ended indicates whether the service finished the request.
+        # If the connection closes before that, the response is incomplete.
+        turn_ended = False
+
+        # The paths of the text messages received, for error reporting.
+        received_paths: list[str] = []
+
         # Create a new connection to the service.
         async with (
             aiohttp.ClientSession(
@@ -212,6 +280,8 @@ class Communicate:
                     )
 
                     path = parameters.get(b"Path", None)
+                    if path is not None:
+                        received_paths.append(path.decode("utf-8", "replace"))
                     if path == b"audio.metadata":
                         # Parse the metadata and yield it.
                         parsed_metadata = self.__parse_metadata(data)
@@ -225,6 +295,7 @@ class Communicate:
                         # Compute inter-chunk offset from actual CBR
                         # audio bytes (see __compensate_offset).
                         self.__compensate_offset()
+                        turn_ended = True
                         break
                     elif path not in (b"response", b"turn.start"):
                         raise UnknownResponse("Unknown path received")
@@ -287,10 +358,12 @@ class Communicate:
                         received.data if received.data else "Unknown error"
                     )
 
-            if not audio_was_received:
-                raise NoAudioReceived(
-                    "No audio was received. Please verify that your parameters are correct."
-                )
+            check_response(
+                tuple(received_paths),
+                turn_ended=turn_ended,
+                audio_was_received=audio_was_received,
+                close_code=websocket.close_code,
+            )
 
     async def stream(
         self,
@@ -300,6 +373,11 @@ class Communicate:
 
         Raises:
             NoAudioReceived: If no audio is received from the service.
+            ConnectionClosedBeforeAudio: If the service keeps closing the
+                connection before sending audio after max_retries retries.
+                It's a subclass of NoAudioReceived.
+            IncompleteAudio: If the service closes the connection after
+                sending part of the audio.
             UnexpectedResponse: If the response from the service is unexpected.
             UnknownResponse: If the response from the service is unknown.
             WebSocketError: If there is an error with the websocket.
@@ -312,18 +390,28 @@ class Communicate:
 
         # Stream the audio and metadata from the service.
         for self.state["partial_text"] in self.texts:  # noqa: B020
-            self.state["chunk_audio_bytes"] = 0
-            try:
-                async for message in self.__stream():
-                    yield message
-            except aiohttp.ClientResponseError as e:
-                if e.status != 403:
-                    raise
-
-                DRM.handle_client_response_error(e)
+            drm_retried = False
+            retries = 0
+            while True:
                 self.state["chunk_audio_bytes"] = 0
-                async for message in self.__stream():
-                    yield message
+                yielded = False
+                try:
+                    async for message in self.__stream():
+                        yielded = True
+                        yield message
+                    break
+                except aiohttp.ClientResponseError as e:
+                    if e.status != 403 or drm_retried:
+                        raise
+                    DRM.handle_client_response_error(e)
+                    drm_retried = True
+                except ConnectionClosedBeforeAudio:
+                    # Nothing was yielded for this chunk, so it can be
+                    # requested again without duplicating any output.
+                    if yielded or retries >= self.max_retries:
+                        raise
+                    await asyncio.sleep(self.retry_delay * 2**retries)
+                    retries += 1
 
     async def save(
         self,

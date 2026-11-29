@@ -1,0 +1,179 @@
+"""Tests for how Communicate.stream() handles the service's responses."""
+
+import asyncio
+from collections.abc import Iterator
+from types import SimpleNamespace
+from typing import Any
+
+import aiohttp
+import pytest
+
+from edge_tts.communicate import Communicate
+from edge_tts.exceptions import (
+    ConnectionClosedBeforeAudio,
+    IncompleteAudio,
+    NoAudioReceived,
+)
+
+
+def text_msg(path: str) -> SimpleNamespace:
+    return SimpleNamespace(
+        type=aiohttp.WSMsgType.TEXT,
+        data=f"X-RequestId:abc\r\nPath:{path}\r\n\r\n{{}}",
+    )
+
+
+def audio_msg(data: bytes = b"MP3DATA") -> SimpleNamespace:
+    headers = b"X-RequestId:abc\r\nContent-Type:audio/mpeg\r\nPath:audio\r\n"
+    return SimpleNamespace(
+        type=aiohttp.WSMsgType.BINARY,
+        data=len(headers).to_bytes(2, "big") + headers + data,
+    )
+
+
+COMPLETE = [
+    text_msg("response"),
+    text_msg("turn.start"),
+    audio_msg(),
+    text_msg("turn.end"),
+]
+CLOSED_EARLY = [text_msg("response"), text_msg("turn.start")]
+TRUNCATED = [text_msg("response"), text_msg("turn.start"), audio_msg()]
+NO_AUDIO = [text_msg("response"), text_msg("turn.start"), text_msg("turn.end")]
+
+
+class FakeWebSocket:
+    def __init__(self, messages: list[SimpleNamespace]) -> None:
+        self.messages = messages
+        # aiohttp reports an abnormal closure when the stream ends without
+        # a close frame.
+        self.close_code = 1006
+
+    async def __aenter__(self) -> "FakeWebSocket":
+        return self
+
+    async def __aexit__(self, *args: Any) -> None:
+        return None
+
+    async def send_str(self, data: str) -> None:
+        return None
+
+    def __aiter__(self) -> "FakeWebSocket":
+        self._it = iter(self.messages)
+        return self
+
+    async def __anext__(self) -> SimpleNamespace:
+        try:
+            return next(self._it)
+        except StopIteration:
+            raise StopAsyncIteration from None
+
+
+class FakeSession:
+    def __init__(self, responses: Iterator[list[SimpleNamespace]]) -> None:
+        self.responses = responses
+
+    async def __aenter__(self) -> "FakeSession":
+        return self
+
+    async def __aexit__(self, *args: Any) -> None:
+        return None
+
+    def ws_connect(self, *args: Any, **kwargs: Any) -> FakeWebSocket:
+        return FakeWebSocket(next(self.responses))
+
+
+@pytest.fixture
+def serve(monkeypatch: pytest.MonkeyPatch) -> Any:
+    """Make each new connection replay the next list of messages."""
+
+    calls = {"connections": 0}
+
+    def install(*responses: list[SimpleNamespace]) -> dict[str, int]:
+        it = iter(responses)
+
+        def counted() -> Iterator[list[SimpleNamespace]]:
+            for r in it:
+                calls["connections"] += 1
+                yield r
+
+        gen = counted()
+        monkeypatch.setattr(
+            aiohttp,
+            "ClientSession",
+            lambda *a, **k: FakeSession(gen),
+        )
+        return calls
+
+    sleeps: list[float] = []
+
+    async def fake_sleep(delay: float) -> None:
+        sleeps.append(delay)
+
+    monkeypatch.setattr(asyncio, "sleep", fake_sleep)
+    install.sleeps = sleeps  # type: ignore[attr-defined]
+    return install
+
+
+async def collect(comm: Communicate) -> bytes:
+    audio = b""
+    async for chunk in comm.stream():
+        if chunk["type"] == "audio":
+            audio += chunk["data"]
+    return audio
+
+
+def run(coro: Any) -> Any:
+    return asyncio.run(coro)
+
+
+def test_complete_response(serve: Any) -> None:
+    calls = serve(COMPLETE)
+    assert run(collect(Communicate("hi"))) == b"MP3DATA"
+    assert calls["connections"] == 1
+
+
+def test_early_close_is_retried(serve: Any) -> None:
+    calls = serve(CLOSED_EARLY, CLOSED_EARLY, COMPLETE)
+    assert run(collect(Communicate("hi", retry_delay=0.5))) == b"MP3DATA"
+    assert calls["connections"] == 3
+    assert serve.sleeps == [0.5, 1.0]
+
+
+def test_early_close_gives_up_after_max_retries(serve: Any) -> None:
+    calls = serve(CLOSED_EARLY, CLOSED_EARLY)
+    with pytest.raises(ConnectionClosedBeforeAudio) as exc_info:
+        run(collect(Communicate("hi", max_retries=1)))
+    assert calls["connections"] == 2
+    assert exc_info.value.close_code == 1006
+    assert exc_info.value.received == ("response", "turn.start")
+    assert "1006" in str(exc_info.value)
+    # Existing handlers that catch NoAudioReceived keep working.
+    assert isinstance(exc_info.value, NoAudioReceived)
+
+
+def test_retries_can_be_disabled(serve: Any) -> None:
+    calls = serve(CLOSED_EARLY, COMPLETE)
+    with pytest.raises(ConnectionClosedBeforeAudio):
+        run(collect(Communicate("hi", max_retries=0)))
+    assert calls["connections"] == 1
+
+
+def test_truncated_audio_raises(serve: Any) -> None:
+    # Regression test: a close after some audio used to return the
+    # truncated audio without an error.
+    calls = serve(TRUNCATED, COMPLETE)
+    with pytest.raises(IncompleteAudio) as exc_info:
+        run(collect(Communicate("hi")))
+    assert calls["connections"] == 1
+    assert exc_info.value.close_code == 1006
+
+
+def test_finished_without_audio_is_not_retried(serve: Any) -> None:
+    calls = serve(NO_AUDIO, COMPLETE)
+    with pytest.raises(NoAudioReceived) as exc_info:
+        run(collect(Communicate("hi")))
+    assert not isinstance(exc_info.value, ConnectionClosedBeforeAudio)
+    assert exc_info.value.close_code is None
+    assert exc_info.value.received == ("response", "turn.start", "turn.end")
+    assert calls["connections"] == 1
