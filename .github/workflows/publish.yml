@@ -28,12 +28,14 @@ jobs:
       name: pypi
       url: https://pypi.org/p/edge-tts
     permissions:
-      id-token: write  # required for trusted publishing
+      id-token: write  # required for trusted publishing and attestations
     steps:
     - uses: actions/download-artifact@v4
       with:
         name: dist
         path: dist/
-    - uses: astral-sh/setup-uv@v6
+    # Uploads with trusted publishing and generates PEP 740 attestations
+    # so PyPI can show provenance for each file.
+    # https://docs.pypi.org/using-pypi/package-security/provenance/
     - name: Upload with trusted publishing
-      run: uv publish
+      uses: pypa/gh-action-pypi-publish@release/v1
