@@ -22,7 +22,9 @@ classifiers = [
     "Operating System :: OS Independent",
 ]
 
-[project.optional-dependencies]
+# Development dependencies (PEP 735). `uv sync` installs them by default;
+# with pip >= 25.1, use `pip install --group dev -e .`.
+[dependency-groups]
 dev = [
     "mypy",
     "pre-commit",

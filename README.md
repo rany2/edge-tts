@@ -4,13 +4,20 @@
 
 ## Installation
 
-To install it, run the following command:
+To add it to your project, run one of the following commands:
 
+    $ uv add edge-tts
     $ pip install edge-tts
 
-If you only want to use the `edge-tts` and `edge-playback` commands, it would be better to use `pipx`:
+If you only want to use the `edge-tts` and `edge-playback` commands, install them as a tool:
 
-    $ pipx install edge-tts
+    $ uv tool install edge-tts
+
+Or run them once without installing anything:
+
+    $ uvx edge-tts --text "Hello, world!" --write-media hello.mp3
+
+`pipx install edge-tts` works too.
 
 ## Usage
 
@@ -87,11 +94,19 @@ Other projects that use the `edge-tts` module include:
 
 ## Development
 
+The project uses [uv](https://docs.astral.sh/uv/). `uv sync` creates a
+virtual environment with the package and its development tools, pinned by
+`uv.lock`:
+
 ```bash
-pip install -e '.[dev]'
-pre-commit install          # lint, format and type-check on every commit
-pre-commit run --all-files  # or run them by hand
-pytest
+uv sync
+uv run pre-commit install          # lint, format and type-check on every commit
+uv run pre-commit run --all-files  # or run them by hand
+uv run pytest
+uv run --python 3.9 pytest         # test against another Python version
 ```
+
+Without uv, `pip install --group dev -e .` (pip >= 25.1) installs the same
+development dependencies, without the lockfile pins.
 
 Releases are published to PyPI automatically when a GitHub release is created.

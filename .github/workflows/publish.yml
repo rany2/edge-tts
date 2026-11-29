@@ -10,13 +10,11 @@ jobs:
     name: "Build distributions"
     steps:
     - uses: actions/checkout@v4
-    - uses: actions/setup-python@v5
-      with:
-        python-version: 3.x
+    - uses: astral-sh/setup-uv@v6
     - name: Build sdist and wheel
-      run: pipx run build
+      run: uv build
     - name: Check distributions
-      run: pipx run twine check --strict dist/*
+      run: uvx twine check --strict dist/*
     - uses: actions/upload-artifact@v4
       with:
         name: dist
@@ -36,4 +34,6 @@ jobs:
       with:
         name: dist
         path: dist/
-    - uses: pypa/gh-action-pypi-publish@release/v1
+    - uses: astral-sh/setup-uv@v6
+    - name: Upload with trusted publishing
+      run: uv publish

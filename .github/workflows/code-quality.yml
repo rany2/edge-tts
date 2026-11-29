@@ -12,13 +12,13 @@ jobs:
     name: "Lint"
     steps:
     - uses: actions/checkout@v4
-    - uses: actions/setup-python@v5
+    - uses: astral-sh/setup-uv@v6
       with:
-        python-version: 3.x
-    - name: Install all dependencies
-      run: pip install .[dev]
+        enable-cache: true
+    - name: Install dependencies
+      run: uv sync --locked
     - name: Run pre-commit hooks
-      run: pre-commit run --all-files --show-diff-on-failure
+      run: uv run pre-commit run --all-files --show-diff-on-failure
 
   test:
     runs-on: ubuntu-latest
@@ -29,10 +29,13 @@ jobs:
         python-version: ["3.9", "3.13"]
     steps:
     - uses: actions/checkout@v4
-    - uses: actions/setup-python@v5
+    # uv provides its own Python builds, so older versions keep working
+    # after they are dropped from the runner images.
+    - uses: astral-sh/setup-uv@v6
       with:
+        enable-cache: true
         python-version: ${{ matrix.python-version }}
-    - name: Install all dependencies
-      run: pip install .[dev]
+    - name: Install dependencies
+      run: uv sync --locked
     - name: Run pytest
-      run: pytest
+      run: uv run pytest
