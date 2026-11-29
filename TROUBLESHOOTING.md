@@ -1,26 +1,54 @@
 # Troubleshooting
 
-## `NoAudioReceived`: "No audio was received"
+## `NoAudioReceived`: no audio came back
 
-`edge_tts.exceptions.NoAudioReceived` is raised when the session with the service completes without any audio being sent back. The connection itself succeeded, so the problem is in what was requested or in how the service handled it, not in the transport.
+`edge_tts.exceptions.NoAudioReceived` means a request to the service ended without any audio. There are two different ways this happens, and the error message tells you which one you hit. Both are also available on the exception as `close_code` and `received` (the message types the service sent before the failure, such as `('response', 'turn.start')`).
 
-Common causes, reported in [#473](https://github.com/rany2/edge-tts/issues/473), roughly from most to least frequent:
+### The service closed the connection before sending audio
 
-* **Upstream service state.** The service sometimes ends a request without audio and then succeeds a minute later. This is intermittent, and a retry usually clears it.
-* **The voice.** Some voices fail consistently while others work. Being listed by `edge-tts --list-voices` doesn't guarantee the service will synthesize with it. If one voice always fails and another always works for the same text, the voice is the problem.
-* **The text.** Text the voice can't pronounce, such as rare characters or unusual scripts, can also produce no audio. Narrow it down to the failing word.
-* **Region, IP or proxy.** Datacenter, VPN and proxied connections, and some regions, are served less reliably. Compare with and without `--proxy`.
-* **Bulk generation.** Sustained high request rates produce more of these failures. Throttle rather than retrying harder.
+```
+ConnectionClosedBeforeAudio: The service closed the connection before sending any audio (close code 1006, received: response, turn.start). ...
+```
 
-### Retrying
+The request was accepted, but the service dropped the connection, usually within a few seconds, before sending any audio ([#512](https://github.com/rany2/edge-tts/issues/512)). This is a problem on the service side, not with your parameters:
 
-A retry helps only with the first cause. It won't fix a voice or text the service refuses, so keep the attempt count small and let persistent failures surface. Each attempt needs a new `Communicate`, because an instance can only be streamed once.
+* **An overloaded voice.** Failures come in bursts and affect some voices more than others. The same request usually works again a few minutes later, or right away with a different voice.
+* **Rate limiting or IP blocking.** Sustained bulk generation, and some home, datacenter, VPN or proxy addresses, get dropped much more often. If it fails from one network and works from another, this is the cause. Throttle your requests rather than retrying harder.
+
+`Communicate` retries this case automatically: by default up to 2 more times, waiting 1 s and then 2 s. You can change this with `max_retries` and `retry_delay`:
+
+```python
+edge_tts.Communicate(text, voice, max_retries=4, retry_delay=2.0)
+```
+
+`ConnectionClosedBeforeAudio` is a subclass of `NoAudioReceived`, so existing code that catches `NoAudioReceived` still catches it. It's only raised once all retries have failed.
+
+### The service finished the request without audio
+
+```
+NoAudioReceived: The service finished the request without sending any audio. ...
+```
+
+The service completed the request normally but had nothing to say. Retrying won't help, because it fails the same way every time:
+
+* **The text.** The voice can't pronounce something in it, such as rare characters or a script the voice doesn't support. For example, the Cantonese voices return no audio for 摳 and 攢 ([#473](https://github.com/rany2/edge-tts/issues/473)). Narrow it down to the failing word.
+* **The voice.** A voice listed by `edge-tts --list-voices` isn't guaranteed to work. If one voice always fails and another always works for the same text, the voice is the problem.
+
+## `IncompleteAudio`: the audio was cut off
+
+```
+IncompleteAudio: The service closed the connection before it finished sending the audio, so the audio is truncated ...
+```
+
+The service dropped the connection partway through. It has the same causes as `ConnectionClosedBeforeAudio`, but `Communicate` can't retry it on its own, because the audio received so far has already been passed to you. Earlier versions returned the truncated audio without any error.
+
+Retry the whole request with a new `Communicate` (an instance can only be streamed once):
 
 ```python
 import asyncio
 
 import edge_tts
-from edge_tts.exceptions import NoAudioReceived
+from edge_tts.exceptions import IncompleteAudio, NoAudioReceived
 
 
 async def synthesize(
@@ -30,7 +58,7 @@ async def synthesize(
         try:
             await edge_tts.Communicate(text, voice).save(output_file)
             return
-        except NoAudioReceived:
+        except (IncompleteAudio, NoAudioReceived):
             if attempt == attempts:
                 raise
             await asyncio.sleep(2 ** (attempt - 1))
@@ -38,4 +66,4 @@ async def synthesize(
 
 [`examples/batch.py`](examples/batch.py) shows retries combined with bounded concurrency for larger jobs.
 
-If every attempt fails for the same voice and text, try a different voice, shorter text or a different network. If it keeps reproducing with a listed voice, add your details to [#473](https://github.com/rany2/edge-tts/issues/473).
+If a listed voice keeps failing for the same text on more than one network, add your details to [#473](https://github.com/rany2/edge-tts/issues/473), including the full error message.
