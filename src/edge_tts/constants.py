@@ -43,3 +43,5 @@ VOICE_HEADERS.update(BASE_HEADERS)
 # ticks, so 1 second = 10,000,000 ticks.
 TICKS_PER_SECOND = 10_000_000
 MP3_BITRATE_BPS = 48_000
+
+TROUBLESHOOTING_URL = "https://github.com/rany2/edge-tts/blob/master/TROUBLESHOOTING.md"
