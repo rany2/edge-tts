@@ -6,14 +6,12 @@ import ssl
 from typing import Any, Optional
 
 import aiohttp
-import certifi
 from typing_extensions import Self, Unpack
 
 from .constants import SEC_MS_GEC_VERSION, VOICE_HEADERS, VOICE_LIST
 from .drm import DRM
+from .network import SSL_CTX
 from .typing import Voice, VoicesManagerFind, VoicesManagerVoice
-
-_SSL_CTX = ssl.create_default_context(cafile=certifi.where())
 
 
 async def __list_voices(
@@ -73,13 +71,13 @@ async def list_voices(
     """
     async with aiohttp.ClientSession(connector=connector, trust_env=True) as session:
         try:
-            data = await __list_voices(session, _SSL_CTX, proxy)
+            data = await __list_voices(session, SSL_CTX, proxy)
         except aiohttp.ClientResponseError as e:
             if e.status != 403:
                 raise
 
             DRM.handle_client_response_error(e)
-            data = await __list_voices(session, _SSL_CTX, proxy)
+            data = await __list_voices(session, SSL_CTX, proxy)
     return data
 
 

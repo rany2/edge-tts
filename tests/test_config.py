@@ -1,8 +1,8 @@
-"""Tests for edge_tts.data_classes."""
+"""Tests for edge_tts.config."""
 
 import pytest
 
-from edge_tts.data_classes import TTSConfig
+from edge_tts.config import TTSConfig
 
 LONG_PREFIX = "Microsoft Server Speech Text to Speech Voice"
 
