@@ -99,7 +99,7 @@ class VoicesManager:
         """
         Creates a VoicesManager object and populates it with all available voices.
         """
-        self = VoicesManager()
+        self = cls()
         voices = await list_voices() if custom_voices is None else custom_voices
         self.voices = [
             {**voice, "Language": voice["Locale"].split("-")[0]} for voice in voices
