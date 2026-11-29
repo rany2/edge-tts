@@ -3,7 +3,7 @@
 import argparse
 import asyncio
 import sys
-from typing import Optional, TextIO
+from typing import BinaryIO, Optional, TextIO
 
 from tabulate import tabulate
 
@@ -78,13 +78,15 @@ async def _run_tts(args: UtilArgs) -> None:
     )
     submaker = SubMaker()
     progress = ProgressBar(args.text) if _should_show_progress(args) else None
+    audio_file: Optional[BinaryIO] = None
+    sub_file: Optional[TextIO] = None
     try:
         audio_file = (
             open(args.write_media, "wb")
             if args.write_media is not None and args.write_media != "-"
             else sys.stdout.buffer
         )
-        sub_file: Optional[TextIO] = (
+        sub_file = (
             open(args.write_subtitles, "w", encoding="utf-8")
             if args.write_subtitles is not None and args.write_subtitles != "-"
             else None
@@ -117,7 +119,7 @@ async def _run_tts(args: UtilArgs) -> None:
         # did not, so a failed run does not leave a bar sitting at 99%.
         if progress is not None:
             progress.close()
-        if audio_file is not sys.stdout.buffer:
+        if audio_file is not None and audio_file is not sys.stdout.buffer:
             audio_file.close()
         if sub_file is not None and sub_file is not sys.stderr:
             sub_file.close()
