@@ -45,7 +45,10 @@ class TestClockSkew:
 
     def _error(self, headers: object) -> aiohttp.ClientResponseError:
         return aiohttp.ClientResponseError(
-            mock.Mock(), (), status=403, headers=headers  # type: ignore[arg-type]
+            mock.Mock(),
+            (),
+            status=403,
+            headers=headers,  # type: ignore[arg-type]
         )
 
     def test_handle_error_adjusts_skew_to_server_date(self) -> None:

@@ -1,0 +1,90 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "edge-tts"
+dynamic = ["version"]
+description = "Microsoft Edge's TTS"
+readme = "README.md"
+license = "LGPL-3.0-only AND MIT"
+license-files = ["LICENSE", "gpl-3.0.txt"]
+authors = [{ name = "rany", email = "ranygh@riseup.net" }]
+requires-python = ">=3.7"
+dependencies = [
+    "aiohttp>=3.8.0,<4.0.0",
+    "certifi>=2023.11.17",
+    "tabulate>=0.4.4,<1.0.0",
+    "typing-extensions>=4.1.0,<5.0.0",
+]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: OS Independent",
+]
+
+[project.optional-dependencies]
+dev = [
+    "mypy",
+    "pre-commit",
+    "pytest",
+    "ruff",
+    "types-tabulate",
+]
+
+[project.urls]
+Homepage = "https://github.com/rany2/edge-tts"
+"Bug Tracker" = "https://github.com/rany2/edge-tts/issues"
+
+[project.scripts]
+edge-tts = "edge_tts.__main__:main"
+edge-playback = "edge_playback.__main__:_main"
+
+[tool.setuptools.dynamic]
+version = { attr = "edge_tts.version.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+target-version = "py37"
+line-length = 88
+
+[tool.ruff.lint]
+select = [
+    "E", "W",  # pycodestyle
+    "F",       # pyflakes
+    "I",       # isort
+    "B",       # flake8-bugbear
+    "UP",      # pyupgrade
+    "SIM",     # flake8-simplify
+    "PL",      # pylint rules
+    "RUF",     # ruff-specific
+]
+ignore = [
+    "E501",     # line length is left to the formatter
+    "PLR2004",  # magic values in comparisons; too noisy for protocol code
+    "SIM115",   # files are opened and closed across try/finally on purpose
+]
+
+[tool.ruff.lint.pylint]
+max-args = 10
+max-branches = 20
+max-locals = 20
+max-statements = 55
+
+[tool.ruff.lint.per-file-ignores]
+# Example text is intentionally Chinese, with full-width punctuation.
+"examples/*" = ["RUF001"]
+# Platform-specific modules are imported only on the platform that has them.
+"src/edge_playback/*" = ["PLC0415"]
+
+[tool.mypy]
+files = ["src", "examples", "tests"]
+strict = true
+disallow_any_unimported = true
+disallow_any_decorated = true
+warn_unreachable = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--strict-markers"]

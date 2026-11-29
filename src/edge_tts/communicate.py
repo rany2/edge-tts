@@ -331,7 +331,8 @@ def _ws_receive_timeout(receive_timeout: int) -> Dict[str, Any]:
     if hasattr(aiohttp, "ClientWSTimeout"):  # aiohttp >= 3.11
         return {
             "timeout": aiohttp.ClientWSTimeout(
-                ws_receive=receive_timeout, ws_close=10.0  # aiohttp's default
+                ws_receive=receive_timeout,
+                ws_close=10.0,  # aiohttp's default
             )
         }
     return {"receive_timeout": receive_timeout}
@@ -603,7 +604,7 @@ class Communicate:
         self.state["stream_was_called"] = True
 
         # Stream the audio and metadata from the service.
-        for self.state["partial_text"] in self.texts:
+        for self.state["partial_text"] in self.texts:  # noqa: B020
             self.state["chunk_audio_bytes"] = 0
             try:
                 async for message in self.__stream():

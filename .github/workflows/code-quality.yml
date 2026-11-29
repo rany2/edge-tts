@@ -11,22 +11,14 @@ jobs:
     runs-on: ubuntu-latest
     name: "Lint"
     steps:
-    - uses: actions/checkout@v2
-    - uses: actions/setup-python@v2
+    - uses: actions/checkout@v4
+    - uses: actions/setup-python@v5
       with:
         python-version: 3.x
     - name: Install all dependencies
       run: pip install .[dev]
-    - name: Run mypy
-      run: mypy --pretty src examples tests
-    - name: Run pylint
-      run: |
-        pylint examples src
-        pylint --rcfile=tests/.pylintrc tests
-    - name: Run isort
-      run: isort --check-only --diff .
-    - name: Run black
-      run: black --check --diff .
+    - name: Run pre-commit hooks
+      run: pre-commit run --all-files --show-diff-on-failure
 
   test:
     runs-on: ubuntu-latest

@@ -87,7 +87,7 @@ class Subtitle:
 
     def __repr__(self) -> str:
         # Python 2/3 cross compatibility
-        var_items = getattr(vars(self), "iteritems", getattr(vars(self), "items"))
+        var_items = getattr(vars(self), "iteritems", vars(self).items)
         item_list = ", ".join(f"{k}={v!r}" for k, v in var_items())
         return f"{type(self).__name__}({item_list})"
 
@@ -213,7 +213,7 @@ def sort_and_reindex(
     skipped_subs = 0
     for sub_num, subtitle in enumerate(sorted(subtitles), start=start_index):
         if not in_place:
-            subtitle = Subtitle(**vars(subtitle))
+            subtitle = Subtitle(**vars(subtitle))  # noqa: PLW2901
 
         if skip:
             try:

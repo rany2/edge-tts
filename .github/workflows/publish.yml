@@ -1,0 +1,39 @@
+name: "Publish to PyPI"
+
+on:
+  release:
+    types: [ published ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    name: "Build distributions"
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-python@v5
+      with:
+        python-version: 3.x
+    - name: Build sdist and wheel
+      run: pipx run build
+    - name: Check distributions
+      run: pipx run twine check --strict dist/*
+    - uses: actions/upload-artifact@v4
+      with:
+        name: dist
+        path: dist/
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    name: "Upload to PyPI"
+    environment:
+      name: pypi
+      url: https://pypi.org/p/edge-tts
+    permissions:
+      id-token: write  # required for trusted publishing
+    steps:
+    - uses: actions/download-artifact@v4
+      with:
+        name: dist
+        path: dist/
+    - uses: pypa/gh-action-pypi-publish@release/v1

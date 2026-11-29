@@ -10,9 +10,9 @@ from .voices import VoicesManager, list_voices
 __all__ = [
     "Communicate",
     "SubMaker",
-    "exceptions",
+    "VoicesManager",
     "__version__",
     "__version_info__",
-    "VoicesManager",
+    "exceptions",
     "list_voices",
 ]
