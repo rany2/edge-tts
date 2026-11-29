@@ -27,6 +27,14 @@ def test_generates_srt_from_boundaries() -> None:
     assert str(maker) == maker.get_srt()
 
 
+def test_sub_millisecond_ticks_do_not_round_up() -> None:
+    maker = SubMaker()
+    maker.feed(
+        {"type": "WordBoundary", "offset": 999_995, "duration": 10_000, "text": "x"}
+    )
+    assert maker.get_srt() == "1\n00:00:00,099 --> 00:00:00,100\nx\n\n"
+
+
 def test_empty() -> None:
     assert SubMaker().get_srt() == ""
 

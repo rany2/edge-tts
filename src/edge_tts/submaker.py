@@ -10,7 +10,7 @@ from .typing import TTSChunk
 
 def _ticks_to_timedelta(ticks: float) -> timedelta:
     """Convert the service's 100-nanosecond ticks to a timedelta."""
-    return timedelta(microseconds=ticks * 1_000_000 / TICKS_PER_SECOND)
+    return timedelta(microseconds=int(ticks) // (TICKS_PER_SECOND // 1_000_000))
 
 
 class SubMaker:
