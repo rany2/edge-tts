@@ -74,6 +74,8 @@ def _run_edge_tts(
     edge_tts_cmd = edge_tts_cmd + tts_args
     with subprocess.Popen(edge_tts_cmd) as process:
         process.communicate()
+        if process.returncode:
+            sys.exit(process.returncode)
 
 
 def _play_media(use_mpv: bool, mp3_fname: str, srt_fname: Optional[str]) -> None:
