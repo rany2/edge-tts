@@ -103,12 +103,13 @@ def _adjust_split_point_for_xml_entity(text: bytes, split_at: int) -> int:
     """
     while split_at > 0 and b"&" in text[:split_at]:
         ampersand_index = text.rindex(b"&", 0, split_at)
-        # Check if a semicolon exists between the ampersand and the split point
         if text.find(b";", ampersand_index, split_at) != -1:
-            # Found a terminated entity (like &amp;), safe to break at original split_at
             break
 
-        # Ampersand is not terminated before split_at, move split_at to it
+        segment = text[ampersand_index : split_at + 1]
+        if any(char in segment for char in (b" ", b"\n", b"\t", b"\r")):
+            break
+
         split_at = ampersand_index
 
     return split_at

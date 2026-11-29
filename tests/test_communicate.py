@@ -77,6 +77,10 @@ class TestSplitTextByByteLength:
         chunks = list(split_text_by_byte_length(text, 6))
         assert chunks == [b"aaaa", b"&amp;b", b"bbb"]
 
+    def test_literal_ampersand_is_not_an_entity(self) -> None:
+        chunks = list(split_text_by_byte_length("Tom & Jerry", 5))
+        assert chunks == [b"Tom", b"&", b"Jerry"]
+
     @pytest.mark.parametrize(
         "text",
         ["word " * 500, "x" * 3000, "日本語" * 400, escape("a&b<c>d " * 300)],
