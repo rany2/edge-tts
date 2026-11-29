@@ -1,6 +1,5 @@
 """Tests for the pure helpers and offline behaviour of edge_tts.communicate."""
 
-from typing import Dict, Type
 from xml.sax.saxutils import escape
 
 import pytest
@@ -148,7 +147,7 @@ class TestCommunicateInit:
         ],
     )
     def test_invalid_arguments(
-        self, kwargs: Dict[str, object], exc: Type[Exception]
+        self, kwargs: dict[str, object], exc: type[Exception]
     ) -> None:
         with pytest.raises(exc):
             Communicate(**kwargs)  # type: ignore[arg-type]

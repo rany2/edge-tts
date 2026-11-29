@@ -8,7 +8,7 @@ from datetime import datetime as dt
 from datetime import timezone as tz
 from email.utils import parsedate_to_datetime
 from functools import lru_cache
-from typing import Dict, List, Optional, Tuple
+from typing import Optional
 
 import aiohttp
 
@@ -160,7 +160,7 @@ def _rol16(value: int) -> int:
     return ((value << 16) | (value >> 16)) & _U32_MASK
 
 
-def _words_le4_even(data: bytes) -> List[int]:
+def _words_le4_even(data: bytes) -> list[int]:
     """Split data into little-endian 32-bit words, zero-padded to an even count."""
     padded = data + b"\x00" * ((-len(data)) % 4)
     if not padded:
@@ -186,8 +186,8 @@ def _sigma1(value: int) -> int:
 
 
 def _sha256_rounds(
-    state: Tuple[int, ...], words: List[int], first_round: int = 0
-) -> Tuple[int, ...]:
+    state: tuple[int, ...], words: list[int], first_round: int = 0
+) -> tuple[int, ...]:
     """Run SHA-256 rounds, optionally resuming inside the first block."""
     a, b, c, d, e, f, g, h = state
     mask = _U32_MASK
@@ -337,7 +337,7 @@ def _sha256_rounds(
     return a, b, c, d, e, f, g, h
 
 
-def _expand_sha256_schedule(words: List[int], first_word: int = 16) -> None:
+def _expand_sha256_schedule(words: list[int], first_word: int = 16) -> None:
     """Expand SHA-256 words, combining rotations before modular addition."""
     mask = _U32_MASK
     for index in range(first_word, 64):
@@ -349,7 +349,7 @@ def _expand_sha256_schedule(words: List[int], first_word: int = 16) -> None:
 
 
 @lru_cache(maxsize=1)
-def _sha256_init(data: bytes) -> Tuple[int, ...]:
+def _sha256_init(data: bytes) -> tuple[int, ...]:
     """Compute the initial SHA-256 state for token data."""
     mask = _U32_MASK
     words = [0] * 14 + [int.from_bytes(data[:3], "big")]
@@ -404,7 +404,7 @@ def _sha256_digest(data: bytes) -> bytes:
     return struct.pack(">8I", *state)
 
 
-def _cs64_digest(data: bytes, digest: bytes) -> Tuple[int, int]:
+def _cs64_digest(data: bytes, digest: bytes) -> tuple[int, int]:
     """Compute the CS64 digest words for token data."""
     mask = _U32_MASK
     key_a, key_b = struct.unpack_from("<II", digest)
@@ -453,7 +453,7 @@ def _cs64_digest(data: bytes, digest: bytes) -> Tuple[int, int]:
 
 
 @lru_cache(maxsize=1)
-def _token_hash(data: bytes) -> Tuple[str, str]:
+def _token_hash(data: bytes) -> tuple[str, str]:
     """Compute the token hash components."""
     digest = _sha256_digest(data)
     cs64 = struct.pack("<II", *_cs64_digest(data, digest)).hex().upper()
@@ -596,7 +596,7 @@ class DRM:
         return secrets.token_hex(16).upper()
 
     @staticmethod
-    def headers_with_muid(headers: Dict[str, str]) -> Dict[str, str]:
+    def headers_with_muid(headers: dict[str, str]) -> dict[str, str]:
         """
         Returns a copy of the given headers with the MUID header added.
 

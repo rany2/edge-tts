@@ -10,7 +10,7 @@ readme = "README.md"
 license = "LGPL-3.0-only AND MIT"
 license-files = ["LICENSE", "gpl-3.0.txt"]
 authors = [{ name = "rany", email = "ranygh@riseup.net" }]
-requires-python = ">=3.7"
+requires-python = ">=3.9"
 dependencies = [
     "aiohttp>=3.8.0,<4.0.0",
     "certifi>=2023.11.17",
@@ -19,18 +19,27 @@ dependencies = [
 ]
 classifiers = [
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Operating System :: OS Independent",
 ]
 
 # Development dependencies (PEP 735). `uv sync` installs them by default;
 # with pip >= 25.1, use `pip install --group dev -e .`.
 [dependency-groups]
+# Lower bounds keep `--resolution lowest-direct` (used in CI to test the
+# minimum runtime dependencies) from picking ancient tool versions.
 dev = [
-    "mypy",
-    "pre-commit",
-    "pytest",
-    "ruff",
-    "types-tabulate",
+    "mypy>=1.14",
+    "pre-commit>=3.5",
+    "pytest>=8",
+    "ruff>=0.17",
+    "types-tabulate>=0.9",
 ]
 
 [project.urls]
@@ -48,7 +57,7 @@ version = { attr = "edge_tts.version.__version__" }
 where = ["src"]
 
 [tool.ruff]
-target-version = "py37"
+target-version = "py39"
 line-length = 88
 
 [tool.ruff.lint]

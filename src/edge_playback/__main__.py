@@ -6,12 +6,12 @@ import subprocess
 import sys
 import tempfile
 from shutil import which
-from typing import List, Optional, Tuple
+from typing import Optional
 
 from .util import pr_err
 
 
-def _parse_args() -> Tuple[bool, List[str]]:
+def _parse_args() -> tuple[bool, list[str]]:
     parser = argparse.ArgumentParser(
         prog="edge-playback",
         description="Speak text using Microsoft Edge's online text-to-speech API",
@@ -45,7 +45,7 @@ def _check_deps(use_mpv: bool) -> None:
 
 def _create_temp_files(
     use_mpv: bool, mp3_fname: Optional[str], srt_fname: Optional[str], debug: bool
-) -> Tuple[str, Optional[str]]:
+) -> tuple[str, Optional[str]]:
     media = subtitle = None
     if not mp3_fname:
         media = tempfile.NamedTemporaryFile(suffix=".mp3", delete=False)
@@ -66,7 +66,7 @@ def _create_temp_files(
 
 
 def _run_edge_tts(
-    mp3_fname: str, srt_fname: Optional[str], tts_args: List[str]
+    mp3_fname: str, srt_fname: Optional[str], tts_args: list[str]
 ) -> None:
     edge_tts_cmd = ["edge-tts", f"--write-media={mp3_fname}"]
     if srt_fname:

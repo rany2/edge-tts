@@ -7,20 +7,11 @@ import json
 import ssl
 import time
 import uuid
-from contextlib import nullcontext
+from collections.abc import AsyncGenerator, Generator
+from contextlib import AbstractContextManager, nullcontext
 from io import TextIOWrapper
 from queue import Queue
-from typing import (
-    Any,
-    AsyncGenerator,
-    ContextManager,
-    Dict,
-    Generator,
-    List,
-    Optional,
-    Tuple,
-    Union,
-)
+from typing import Any, Optional, Union
 from xml.sax.saxutils import escape, unescape
 
 import aiohttp
@@ -50,7 +41,7 @@ _SSL_CTX = ssl.create_default_context(cafile=certifi.where())
 
 def get_headers_and_data(
     data: bytes, header_length: int
-) -> Tuple[Dict[bytes, bytes], bytes]:
+) -> tuple[dict[bytes, bytes], bytes]:
     """
     Returns the headers and data from the given data.
 
@@ -90,7 +81,7 @@ def remove_incompatible_characters(string: Union[str, bytes]) -> str:
     if not isinstance(string, str):
         raise TypeError("string must be str or bytes")
 
-    chars: List[str] = list(string)
+    chars: list[str] = list(string)
 
     for idx, char in enumerate(chars):
         code: int = ord(char)
@@ -321,7 +312,7 @@ def ssml_headers_plus_data(request_id: str, timestamp: str, ssml: str) -> str:
     )
 
 
-def _ws_receive_timeout(receive_timeout: int) -> Dict[str, Any]:
+def _ws_receive_timeout(receive_timeout: int) -> dict[str, Any]:
     """Keyword arguments that apply receive_timeout to WebSocket reads.
 
     Since aiohttp 3.10, ws_connect() replaces the session's sock_read timeout
@@ -479,20 +470,23 @@ class Communicate:
         audio_was_received = False
 
         # Create a new connection to the service.
-        async with aiohttp.ClientSession(
-            connector=self.connector,
-            trust_env=True,
-            timeout=self.session_timeout,
-        ) as session, session.ws_connect(
-            f"{WSS_URL}&ConnectionId={connect_id()}"
-            f"&Sec-MS-GEC={DRM.generate_sec_ms_gec()}"
-            f"&Sec-MS-GEC-Version={SEC_MS_GEC_VERSION}",
-            compress=15,
-            proxy=self.proxy,
-            headers=DRM.headers_with_muid(WSS_HEADERS),
-            ssl=_SSL_CTX,
-            **_ws_receive_timeout(self.receive_timeout),
-        ) as websocket:
+        async with (
+            aiohttp.ClientSession(
+                connector=self.connector,
+                trust_env=True,
+                timeout=self.session_timeout,
+            ) as session,
+            session.ws_connect(
+                f"{WSS_URL}&ConnectionId={connect_id()}"
+                f"&Sec-MS-GEC={DRM.generate_sec_ms_gec()}"
+                f"&Sec-MS-GEC-Version={SEC_MS_GEC_VERSION}",
+                compress=15,
+                proxy=self.proxy,
+                headers=DRM.headers_with_muid(WSS_HEADERS),
+                ssl=_SSL_CTX,
+                **_ws_receive_timeout(self.receive_timeout),
+            ) as websocket,
+        ):
             await send_command_request()
 
             await send_ssml_request()
@@ -626,7 +620,7 @@ class Communicate:
         """
         Save the audio and metadata to the specified files.
         """
-        metadata: Union[TextIOWrapper, ContextManager[None]] = (
+        metadata: Union[TextIOWrapper, AbstractContextManager[None]] = (
             open(metadata_fname, "w", encoding="utf-8")
             if metadata_fname is not None
             else nullcontext()

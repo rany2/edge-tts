@@ -1,6 +1,6 @@
 """Shared fixtures for the edge-tts test suite."""
 
-from typing import Iterator, List
+from collections.abc import Iterator
 
 import pytest
 
@@ -32,7 +32,7 @@ def _voice(short_name: str, gender: str) -> Voice:
 
 
 @pytest.fixture
-def sample_voices() -> List[Voice]:
+def sample_voices() -> list[Voice]:
     """A small offline stand-in for the service's voice list."""
     return [
         _voice("en-US-EmmaMultilingualNeural", "Female"),

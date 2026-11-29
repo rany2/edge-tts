@@ -1,7 +1,5 @@
 """Tests for edge_tts.data_classes."""
 
-from typing import Dict
-
 import pytest
 
 from edge_tts.data_classes import TTSConfig
@@ -10,7 +8,7 @@ LONG_PREFIX = "Microsoft Server Speech Text to Speech Voice"
 
 
 def _config(**overrides: object) -> TTSConfig:
-    kwargs: Dict[str, object] = {
+    kwargs: dict[str, object] = {
         "voice": "en-US-EmmaMultilingualNeural",
         "rate": "+0%",
         "volume": "+0%",

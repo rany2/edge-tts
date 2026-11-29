@@ -1,7 +1,7 @@
 """SubMaker module is used to generate subtitles from WordBoundary and SentenceBoundary events."""
 
 from datetime import timedelta
-from typing import List, Optional
+from typing import Optional
 
 from .srt_composer import Subtitle, compose
 from .typing import TTSChunk
@@ -13,7 +13,7 @@ class SubMaker:
     """
 
     def __init__(self) -> None:
-        self.cues: List[Subtitle] = []
+        self.cues: list[Subtitle] = []
         self.type: Optional[str] = None
 
     def feed(self, msg: TTSChunk) -> None:

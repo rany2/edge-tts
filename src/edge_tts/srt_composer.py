@@ -16,8 +16,9 @@ See the LICENSE-MIT file for details.
 import functools
 import logging
 import re
+from collections.abc import Generator
 from datetime import timedelta
-from typing import Generator, List, Union
+from typing import Union
 
 LOG = logging.getLogger(__name__)
 
@@ -169,7 +170,7 @@ def timedelta_to_srt_timestamp(timedelta_timestamp: timedelta) -> str:
 
 
 def sort_and_reindex(
-    subtitles: Union[Generator[Subtitle, None, None], List[Subtitle]],
+    subtitles: Union[Generator[Subtitle, None, None], list[Subtitle]],
     start_index: int = 1,
     in_place: bool = False,
     skip: bool = True,
@@ -247,7 +248,7 @@ def _should_skip_sub(subtitle: Subtitle) -> None:
 
 
 def compose(
-    subtitles: Union[Generator[Subtitle, None, None], List[Subtitle]],
+    subtitles: Union[Generator[Subtitle, None, None], list[Subtitle]],
     reindex: bool = True,
     start_index: int = 1,
     eol: Union[str, None] = None,

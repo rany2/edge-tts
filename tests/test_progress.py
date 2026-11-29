@@ -1,7 +1,6 @@
 """Tests for edge_tts.progress."""
 
 import io
-from typing import List
 
 import pytest
 
@@ -114,7 +113,7 @@ class TestProgressBar:
     def test_rendered_line_fits_width(self) -> None:
         stream = io.StringIO()
         _bar(stream=stream, width=50).render()
-        lines: List[str] = stream.getvalue().split("\r")[1:]
+        lines: list[str] = stream.getvalue().split("\r")[1:]
         assert all(len(line) == 50 for line in lines)
 
     def test_finish_shows_100_percent_once(self) -> None:

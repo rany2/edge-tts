@@ -26,7 +26,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.9", "3.13"]
+        # Keep the oldest entry in sync with requires-python in pyproject.toml.
+        python-version: ["3.9", "3.10", "3.11", "3.12", "3.13", "3.14"]
     steps:
     - uses: actions/checkout@v4
     # uv provides its own Python builds, so older versions keep working
@@ -39,3 +40,36 @@ jobs:
       run: uv sync --locked
     - name: Run pytest
       run: uv run pytest
+
+  test-minimum-dependencies:
+    runs-on: ubuntu-latest
+    name: "Test (Python 3.9, minimum dependency versions)"
+    steps:
+    - uses: actions/checkout@v4
+    - uses: astral-sh/setup-uv@v6
+      with:
+        enable-cache: true
+        python-version: "3.9"
+    # Resolve every direct dependency to the lowest version its bound
+    # allows, proving the lower bounds in pyproject.toml actually work.
+    - name: Install minimum dependency versions
+      run: uv sync --resolution lowest-direct
+    - name: Run pytest
+      run: uv run --resolution lowest-direct pytest
+
+  package:
+    runs-on: ubuntu-latest
+    name: "Install built wheel (Python 3.9)"
+    steps:
+    - uses: actions/checkout@v4
+    - uses: astral-sh/setup-uv@v6
+    - name: Build wheel
+      run: uv build --wheel
+    # Install only the wheel, outside the source tree, as a user would.
+    - name: Smoke test the installed commands
+      working-directory: ${{ runner.temp }}
+      run: |
+        wheel=$(ls "$GITHUB_WORKSPACE"/dist/*.whl)
+        uvx --python 3.9 --from "$wheel" edge-tts --help
+        uvx --python 3.9 --from "$wheel" edge-playback --help
+        uvx --python 3.9 --from "$wheel" python -c "import edge_tts, edge_playback.__main__"

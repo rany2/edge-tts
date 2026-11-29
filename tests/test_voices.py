@@ -1,7 +1,7 @@
 """Tests for edge_tts.voices.VoicesManager (offline, using custom voices)."""
 
 import asyncio
-from typing import List, Sequence
+from collections.abc import Sequence
 
 import pytest
 
@@ -10,11 +10,11 @@ from edge_tts.voices import VoicesManager
 
 
 @pytest.fixture
-def manager(sample_voices: List[Voice]) -> VoicesManager:
+def manager(sample_voices: list[Voice]) -> VoicesManager:
     return asyncio.run(VoicesManager.create(custom_voices=sample_voices))
 
 
-def _short_names(voices: Sequence[VoicesManagerVoice]) -> List[str]:
+def _short_names(voices: Sequence[VoicesManagerVoice]) -> list[str]:
     return sorted(v["ShortName"] for v in voices)
 
 
