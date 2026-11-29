@@ -2,10 +2,9 @@
 
 import pytest
 
+from edge_tts.constants import TICKS_PER_SECOND
 from edge_tts.submaker import SubMaker
 from edge_tts.typing import TTSChunk
-
-TICKS_PER_SECOND = 10_000_000
 
 
 def _chunk(kind: str, start_s: float, dur_s: float, text: str) -> TTSChunk:

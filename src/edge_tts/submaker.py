@@ -1,10 +1,16 @@
-"""SubMaker module is used to generate subtitles from WordBoundary and SentenceBoundary events."""
+"""Generate subtitles from WordBoundary and SentenceBoundary events."""
 
 from datetime import timedelta
 from typing import Optional
 
-from .srt_composer import Subtitle, compose
+from .constants import TICKS_PER_SECOND
+from .srt import Subtitle, compose
 from .typing import TTSChunk
+
+
+def _ticks_to_timedelta(ticks: float) -> timedelta:
+    """Convert the service's 100-nanosecond ticks to a timedelta."""
+    return timedelta(microseconds=ticks * 1_000_000 / TICKS_PER_SECOND)
 
 
 class SubMaker:
@@ -41,8 +47,8 @@ class SubMaker:
         self.cues.append(
             Subtitle(
                 index=len(self.cues) + 1,
-                start=timedelta(microseconds=msg["offset"] / 10),
-                end=timedelta(microseconds=(msg["offset"] + msg["duration"]) / 10),
+                start=_ticks_to_timedelta(msg["offset"]),
+                end=_ticks_to_timedelta(msg["offset"] + msg["duration"]),
                 content=msg["text"],
             )
         )
