@@ -18,10 +18,29 @@ jobs:
     - name: Install all dependencies
       run: pip install .[dev]
     - name: Run mypy
-      run: mypy --pretty src examples
+      run: mypy --pretty src examples tests
     - name: Run pylint
-      run: pylint examples src
+      run: |
+        pylint examples src
+        pylint --rcfile=tests/.pylintrc tests
     - name: Run isort
       run: isort --check-only --diff .
     - name: Run black
       run: black --check --diff .
+
+  test:
+    runs-on: ubuntu-latest
+    name: "Test (Python ${{ matrix.python-version }})"
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.9", "3.13"]
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-python@v5
+      with:
+        python-version: ${{ matrix.python-version }}
+    - name: Install all dependencies
+      run: pip install .[dev]
+    - name: Run pytest
+      run: pytest

@@ -5,6 +5,7 @@
 import argparse
 import re
 from dataclasses import dataclass
+from typing import Optional
 
 from typing_extensions import Literal
 
@@ -86,7 +87,7 @@ class UtilArgs(argparse.Namespace):
     rate: str
     volume: str
     pitch: str
-    write_media: str
-    write_subtitles: str
-    proxy: str
+    write_media: Optional[str]
+    write_subtitles: Optional[str]
+    proxy: Optional[str]
     no_progress: bool
