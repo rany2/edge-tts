@@ -446,34 +446,42 @@ class Communicate:
     def stream_sync(self) -> Generator[TTSChunk, None, None]:
         """Synchronous interface for async stream method"""
 
-        def fetch_async_items(queue: Queue) -> None:  # type: ignore
-            async def get_items() -> None:
-                async for item in self.stream():
-                    queue.put(item)
+        async def get_items() -> None:
+            async for item in self.stream():
+                queue.put(item)
 
-            loop = asyncio.new_event_loop()
+        queue: Queue = Queue()  # type: ignore
+        loop = asyncio.new_event_loop()
+        task = loop.create_task(get_items())
+
+        def fetch_async_items() -> None:
             asyncio.set_event_loop(loop)
             try:
-                loop.run_until_complete(get_items())
+                loop.run_until_complete(task)
             except BaseException as exc:  # pylint: disable=broad-exception-caught
                 # Hand the error to the consumer, otherwise it would wait forever.
                 queue.put(exc)
             finally:
                 queue.put(None)
-                loop.close()
 
-        queue: Queue = Queue()  # type: ignore
-
-        with concurrent.futures.ThreadPoolExecutor() as executor:
-            executor.submit(fetch_async_items, queue)
-
-            while True:
-                item = queue.get()
-                if item is None:
-                    break
-                if isinstance(item, BaseException):
-                    raise item
-                yield item
+        try:
+            with concurrent.futures.ThreadPoolExecutor() as executor:
+                executor.submit(fetch_async_items)
+                try:
+                    while True:
+                        item = queue.get()
+                        if item is None:
+                            break
+                        if isinstance(item, BaseException):
+                            raise item
+                        yield item
+                finally:
+                    # If the consumer stopped early (break, an exception or
+                    # Ctrl+C), cancel the remaining requests instead of
+                    # waiting for the rest of the text to be synthesized.
+                    loop.call_soon_threadsafe(task.cancel)
+        finally:
+            loop.close()
 
     def save_sync(
         self,

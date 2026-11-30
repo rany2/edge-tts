@@ -1,6 +1,7 @@
 """Tests for how Communicate.stream() handles the service's responses."""
 
 import asyncio
+import time
 from collections.abc import Iterator
 from types import SimpleNamespace
 from typing import Any, Optional
@@ -226,3 +227,33 @@ def test_connector_survives_several_requests(
     audio = run(scenario())
     assert audio == b"MP3DATA" * responses.count(COMPLETE)
     assert next(remaining, None) is None
+
+
+def test_stream_sync_stops_when_consumer_breaks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Leaving stream_sync() early must cancel the remaining requests
+    instead of waiting for the whole text to be synthesized."""
+    requests: list[str] = []
+
+    async def fake_stream(self: Communicate) -> Any:
+        requests.append("started")
+        if len(requests) > 1:
+            try:
+                await asyncio.sleep(10)  # stands in for a slow request
+            except asyncio.CancelledError:
+                requests.append("cancelled")
+                raise
+        yield {"type": "audio", "data": b"MP3DATA"}
+
+    monkeypatch.setattr(Communicate, "_Communicate__stream", fake_stream)
+    comm = Communicate("word " * 2000)
+    chunks = len(list(Communicate("word " * 2000).texts))
+    assert chunks > 2
+
+    start = time.monotonic()
+    for _ in comm.stream_sync():
+        break
+    assert time.monotonic() - start < 5
+    # The break may land before or during the second request, never after it.
+    assert requests in (["started"], ["started", "started", "cancelled"])
