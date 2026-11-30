@@ -254,6 +254,9 @@ class Communicate:
         async with (
             aiohttp.ClientSession(
                 connector=self.connector,
+                # Every request opens its own session, and closing a session
+                # that owns the caller's connector would break the next one.
+                connector_owner=self.connector is None,
                 trust_env=True,
                 timeout=self.session_timeout,
             ) as session,
