@@ -3,10 +3,12 @@
 import asyncio
 from collections.abc import Iterator
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Optional
 
 import aiohttp
 import pytest
+from aiohttp import web
+from aiohttp.test_utils import TestServer
 
 from edge_tts.communicate import Communicate
 from edge_tts.exceptions import (
@@ -177,3 +179,50 @@ def test_finished_without_audio_is_not_retried(serve: Any) -> None:
     assert exc_info.value.close_code is None
     assert exc_info.value.received == ("response", "turn.start", "turn.end")
     assert calls["connections"] == 1
+
+
+@pytest.mark.parametrize(
+    ("text", "responses"),
+    [
+        pytest.param("word " * 1000, None, id="long text"),
+        pytest.param("hi", [CLOSED_EARLY, COMPLETE], id="retry"),
+    ],
+)
+def test_connector_survives_several_requests(
+    monkeypatch: pytest.MonkeyPatch,
+    text: str,
+    responses: Optional[list[list[SimpleNamespace]]],
+) -> None:
+    # A local server instead of FakeSession, as the session is what used to
+    # close the connector after the first request.
+    if responses is None:
+        # One complete response per chunk, however many the text splits into.
+        chunks = len(list(Communicate(text).texts))
+        assert chunks > 1
+        responses = [COMPLETE] * chunks
+    remaining = iter(responses)
+
+    async def handler(request: web.Request) -> web.WebSocketResponse:
+        ws = web.WebSocketResponse()
+        await ws.prepare(request)
+        for msg in next(remaining):
+            if msg.type == aiohttp.WSMsgType.TEXT:
+                await ws.send_str(msg.data)
+            else:
+                await ws.send_bytes(msg.data)
+        await ws.close()
+        return ws
+
+    async def scenario() -> bytes:
+        app = web.Application()
+        app.router.add_get("/", handler)
+        async with TestServer(app) as server, aiohttp.TCPConnector() as connector:
+            url = f"{server.make_url('/')}?TrustedClientToken=x"
+            monkeypatch.setattr("edge_tts.communicate.WSS_URL", url)
+            audio = await collect(Communicate(text, connector=connector, retry_delay=0))
+            assert not connector.closed
+            return audio
+
+    audio = run(scenario())
+    assert audio == b"MP3DATA" * responses.count(COMPLETE)
+    assert next(remaining, None) is None

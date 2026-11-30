@@ -88,6 +88,9 @@ def check_response(
 class Communicate:
     """
     Communicate with the service.
+
+    If a connector is passed in, it is left open after streaming and the
+    caller is responsible for closing it.
     """
 
     # pylint: disable=too-many-arguments
@@ -254,6 +257,9 @@ class Communicate:
         async with (
             aiohttp.ClientSession(
                 connector=self.connector,
+                # Every request opens its own session, and closing a session
+                # that owns the caller's connector would break the next one.
+                connector_owner=self.connector is None,
                 trust_env=True,
                 timeout=self.session_timeout,
             ) as session,
