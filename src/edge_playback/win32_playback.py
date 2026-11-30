@@ -1,6 +1,7 @@
 """Functions to play audio on Windows using native win32 APIs"""
 
 import sys
+import time
 
 from .util import pr_err
 
@@ -37,16 +38,24 @@ def play_mp3_win32(mp3_fname: str) -> None:
 
     mci_send_string_w = windll.winmm.mciSendStringW
 
-    def mci_send(msg: str) -> None:
-        """Send MCI command string"""
-        result = mci_send_string_w(msg, 0, 0, 0)
+    def mci_send(msg: str) -> str:
+        """Send MCI command string and return its reply"""
+        reply = create_unicode_buffer(64)
+        result = mci_send_string_w(msg, reply, len(reply), 0)
         if result != 0:
             pr_err(f"Error {result} in mciSendString {msg}. Exiting.")
             sys.exit(1)
+        return reply.value
 
     mp3_shortname = get_short_path_name(mp3_fname)
 
     mci_send("Close All")
     mci_send(f'Open "{mp3_shortname}" Type MPEGVideo Alias theMP3')
-    mci_send("Play theMP3 Wait")
-    mci_send("Close theMP3")
+    try:
+        mci_send("Play theMP3")
+        # Poll instead of "Play theMP3 Wait": Python can't handle Ctrl+C
+        # until a blocking foreign call returns, i.e. until playback ends.
+        while mci_send("Status theMP3 Mode") == "playing":
+            time.sleep(0.1)
+    finally:
+        mci_send("Close theMP3")
