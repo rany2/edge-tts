@@ -3,7 +3,7 @@
 import asyncio
 from collections.abc import Iterator
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Optional
 
 import aiohttp
 import pytest
@@ -184,17 +184,22 @@ def test_finished_without_audio_is_not_retried(serve: Any) -> None:
 @pytest.mark.parametrize(
     ("text", "responses"),
     [
-        pytest.param("word " * 1000, [COMPLETE, COMPLETE], id="long text"),
+        pytest.param("word " * 1000, None, id="long text"),
         pytest.param("hi", [CLOSED_EARLY, COMPLETE], id="retry"),
     ],
 )
 def test_connector_survives_several_requests(
     monkeypatch: pytest.MonkeyPatch,
     text: str,
-    responses: list[list[SimpleNamespace]],
+    responses: Optional[list[list[SimpleNamespace]]],
 ) -> None:
     # A local server instead of FakeSession, as the session is what used to
     # close the connector after the first request.
+    if responses is None:
+        # One complete response per chunk, however many the text splits into.
+        chunks = len(list(Communicate(text).texts))
+        assert chunks > 1
+        responses = [COMPLETE] * chunks
     remaining = iter(responses)
 
     async def handler(request: web.Request) -> web.WebSocketResponse:

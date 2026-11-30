@@ -88,6 +88,9 @@ def check_response(
 class Communicate:
     """
     Communicate with the service.
+
+    If a connector is passed in, it is left open after streaming and the
+    caller is responsible for closing it.
     """
 
     # pylint: disable=too-many-arguments

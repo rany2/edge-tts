@@ -64,12 +64,15 @@ async def list_voices(
 
     Args:
         connector (Optional[aiohttp.BaseConnector]): The connector to use for the request.
+            It is left open afterwards and the caller is responsible for closing it.
         proxy (Optional[str]): The proxy to use for the request.
 
     Returns:
         List[Voice]: A list of voices and their attributes.
     """
-    async with aiohttp.ClientSession(connector=connector, trust_env=True) as session:
+    async with aiohttp.ClientSession(
+        connector=connector, connector_owner=connector is None, trust_env=True
+    ) as session:
         try:
             data = await __list_voices(session, SSL_CTX, proxy)
         except aiohttp.ClientResponseError as e:
