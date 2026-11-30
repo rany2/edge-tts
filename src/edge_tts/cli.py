@@ -187,7 +187,8 @@ async def amain() -> None:
 
     if args.file is not None:
         if args.file in ("-", "/dev/stdin"):
-            args.text = sys.stdin.read()
+            # Decode as UTF-8 like --file, not in the locale encoding.
+            args.text = sys.stdin.buffer.read().decode("utf-8")
         else:
             with open(args.file, encoding="utf-8") as file:
                 args.text = file.read()
