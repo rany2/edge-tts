@@ -55,7 +55,8 @@ def play_mp3_win32(mp3_fname: str) -> None:
         mci_send("Play theMP3")
         # Poll instead of "Play theMP3 Wait": Python can't handle Ctrl+C
         # until a blocking foreign call returns, i.e. until playback ends.
-        while mci_send("Status theMP3 Mode") == "playing":
+        # Right after Play, the mode can briefly be "seeking" or "not ready".
+        while mci_send("Status theMP3 Mode") in ("playing", "seeking", "not ready"):
             time.sleep(0.1)
     finally:
         mci_send("Close theMP3")
