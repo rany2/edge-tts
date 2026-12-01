@@ -26,6 +26,8 @@ class TestVoiceNormalization:
             ("en-US-EmmaMultilingualNeural", "(en-US, EmmaMultilingualNeural)"),
             ("fil-PH-AngeloNeural", "(fil-PH, AngeloNeural)"),
             ("zh-CN-liaoning-XiaobeiNeural", "(zh-CN-liaoning, XiaobeiNeural)"),
+            ("iu-Latn-CA-TaqqiqNeural", "(iu-Latn-CA, TaqqiqNeural)"),
+            ("iu-Cans-CA-SiqiniqNeural", "(iu-Cans-CA, SiqiniqNeural)"),
         ],
     )
     def test_short_name_is_expanded(self, short: str, expected: str) -> None:
