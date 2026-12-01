@@ -130,10 +130,12 @@ class Communicate:
         self.proxy: Optional[str] = proxy
 
         # Validate the timeout parameters.
-        if not isinstance(connect_timeout, int):
-            raise TypeError("connect_timeout must be int")
-        if not isinstance(receive_timeout, int):
-            raise TypeError("receive_timeout must be int")
+        for name, value in (
+            ("connect_timeout", connect_timeout),
+            ("receive_timeout", receive_timeout),
+        ):
+            if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
+                raise TypeError(f"{name} must be a positive int")
         self.session_timeout = aiohttp.ClientTimeout(
             total=None,
             connect=None,
