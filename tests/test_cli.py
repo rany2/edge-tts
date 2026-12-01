@@ -1,12 +1,13 @@
 """Tests for the command line interface in edge_tts.cli."""
 
 import asyncio
+import io
 from pathlib import Path
 from unittest import mock
 
 import pytest
 
-from edge_tts.cli import CLIArgs, _run_tts, _should_show_progress
+from edge_tts.cli import CLIArgs, _run_tts, _should_show_progress, amain
 
 
 def _make_args(**overrides: object) -> CLIArgs:
@@ -49,3 +50,19 @@ def test_output_open_failure_preserves_original_error(
     # the real OSError rather than an unrelated error from cleanup.
     with pytest.raises(OSError):
         asyncio.run(_run_tts(_make_args(**{field: str(tmp_path)})))
+
+
+@pytest.mark.parametrize("source", ["-", "/dev/stdin"])
+def test_stdin_is_read_as_utf8(source: str) -> None:
+    # Like --file, piped text is UTF-8 whatever the locale's encoding is
+    # (cp1252 on many Windows systems, which garbles or rejects it).
+    text = "مرحبا café 你好"
+    stdin = io.TextIOWrapper(io.BytesIO(text.encode("utf-8")), encoding="cp1252")
+    run_tts = mock.AsyncMock()
+    with (
+        mock.patch("sys.argv", ["edge-tts", "-f", source]),
+        mock.patch("sys.stdin", stdin),
+        mock.patch("edge_tts.cli._run_tts", run_tts),
+    ):
+        asyncio.run(amain())
+    assert run_tts.call_args.args[0].text == text
