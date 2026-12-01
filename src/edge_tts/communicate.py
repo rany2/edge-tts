@@ -105,8 +105,8 @@ class Communicate:
         boundary: Literal["WordBoundary", "SentenceBoundary"] = "SentenceBoundary",
         connector: Optional[aiohttp.BaseConnector] = None,
         proxy: Optional[str] = None,
-        connect_timeout: Optional[int] = 10,
-        receive_timeout: Optional[int] = 60,
+        connect_timeout: int = 10,
+        receive_timeout: int = 60,
         max_retries: int = 2,
         retry_delay: float = 1.0,
     ):
