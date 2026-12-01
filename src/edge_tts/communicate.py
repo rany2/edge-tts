@@ -4,8 +4,9 @@ end-users."""
 import asyncio
 import concurrent.futures
 import json
-from collections.abc import AsyncGenerator, Generator
-from contextlib import AbstractContextManager, nullcontext
+import threading
+from collections.abc import AsyncGenerator, Callable, Generator, Iterator
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from io import TextIOWrapper
 from queue import Queue
 from typing import Optional, Union
@@ -419,21 +420,21 @@ class Communicate:
                     await asyncio.sleep(self.retry_delay * 2**retries)
                     retries += 1
 
-    async def save(
+    @contextmanager
+    def __open_outputs(
         self,
         audio_fname: Union[str, bytes],
-        metadata_fname: Optional[Union[str, bytes]] = None,
-    ) -> None:
-        """
-        Save the audio and metadata to the specified files.
-        """
+        metadata_fname: Optional[Union[str, bytes]],
+    ) -> Iterator[Callable[[TTSChunk], None]]:
+        """Open the output files and yield a function that writes one chunk."""
         metadata: Union[TextIOWrapper, AbstractContextManager[None]] = (
             open(metadata_fname, "w", encoding="utf-8")
             if metadata_fname is not None
             else nullcontext()
         )
         with metadata, open(audio_fname, "wb") as audio:
-            async for message in self.stream():
+
+            def write(message: TTSChunk) -> None:
                 if message["type"] == "audio":
                     audio.write(message["data"])
                 elif isinstance(metadata, TextIOWrapper) and message["type"] in (
@@ -443,37 +444,71 @@ class Communicate:
                     json.dump(message, metadata)
                     metadata.write("\n")
 
+            yield write
+
+    async def save(
+        self,
+        audio_fname: Union[str, bytes],
+        metadata_fname: Optional[Union[str, bytes]] = None,
+    ) -> None:
+        """
+        Save the audio and metadata to the specified files.
+        """
+        with self.__open_outputs(audio_fname, metadata_fname) as write:
+            async for message in self.stream():
+                write(message)
+
     def stream_sync(self) -> Generator[TTSChunk, None, None]:
         """Synchronous interface for async stream method"""
 
-        def fetch_async_items(queue: Queue) -> None:  # type: ignore
-            async def get_items() -> None:
-                async for item in self.stream():
-                    queue.put(item)
+        async def get_items() -> None:
+            async for item in self.stream():
+                queue.put(item)
 
-            loop = asyncio.new_event_loop()
+        queue: Queue[Union[TTSChunk, BaseException, None]] = Queue()
+        loop = asyncio.new_event_loop()
+        task = loop.create_task(get_items())
+        worker_done = threading.Event()
+
+        def fetch_async_items() -> None:
             asyncio.set_event_loop(loop)
             try:
-                loop.run_until_complete(get_items())
+                loop.run_until_complete(task)
             except BaseException as exc:  # pylint: disable=broad-exception-caught
                 # Hand the error to the consumer, otherwise it would wait forever.
                 queue.put(exc)
             finally:
-                queue.put(None)
+                try:
+                    # Runs here rather than in the caller's thread, which may
+                    # already have an event loop running.
+                    loop.run_until_complete(loop.shutdown_asyncgens())
+                finally:
+                    asyncio.set_event_loop(None)
+                    worker_done.set()
+                    queue.put(None)
+
+        try:
+            with concurrent.futures.ThreadPoolExecutor() as executor:
+                executor.submit(fetch_async_items)
+                try:
+                    while True:
+                        item = queue.get()
+                        if item is None:
+                            break
+                        if isinstance(item, BaseException):
+                            raise item
+                        yield item
+                finally:
+                    # If the consumer stopped early (break, an exception or
+                    # Ctrl+C), cancel the remaining requests instead of
+                    # waiting for the rest of the text to be synthesized.
+                    loop.call_soon_threadsafe(task.cancel)
+        finally:
+            # A second Ctrl+C can interrupt the executor while the worker is
+            # still running the loop. Closing it then would raise and hide the
+            # KeyboardInterrupt, so leave it for the garbage collector.
+            if worker_done.is_set():
                 loop.close()
-
-        queue: Queue = Queue()  # type: ignore
-
-        with concurrent.futures.ThreadPoolExecutor() as executor:
-            executor.submit(fetch_async_items, queue)
-
-            while True:
-                item = queue.get()
-                if item is None:
-                    break
-                if isinstance(item, BaseException):
-                    raise item
-                yield item
 
     def save_sync(
         self,
@@ -481,8 +516,8 @@ class Communicate:
         metadata_fname: Optional[Union[str, bytes]] = None,
     ) -> None:
         """Synchronous interface for async save method."""
-        with concurrent.futures.ThreadPoolExecutor() as executor:
-            future = executor.submit(
-                asyncio.run, self.save(audio_fname, metadata_fname)
-            )
-            future.result()
+        # Built on stream_sync() so that Ctrl+C cancels the remaining
+        # requests instead of waiting for the whole text to be synthesized.
+        with self.__open_outputs(audio_fname, metadata_fname) as write:
+            for message in self.stream_sync():
+                write(message)

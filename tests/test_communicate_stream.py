@@ -1,6 +1,8 @@
 """Tests for how Communicate.stream() handles the service's responses."""
 
 import asyncio
+import contextlib
+import time
 from collections.abc import Iterator
 from types import SimpleNamespace
 from typing import Any, Optional
@@ -226,3 +228,74 @@ def test_connector_survives_several_requests(
     audio = run(scenario())
     assert audio == b"MP3DATA" * responses.count(COMPLETE)
     assert next(remaining, None) is None
+
+
+def test_stream_sync_stops_when_consumer_breaks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Leaving stream_sync() early must cancel the remaining requests
+    instead of waiting for the whole text to be synthesized."""
+    requests: list[str] = []
+
+    async def fake_stream(self: Communicate) -> Any:
+        requests.append("started")
+        if len(requests) > 1:
+            try:
+                await asyncio.sleep(10)  # stands in for a slow request
+            except asyncio.CancelledError:
+                requests.append("cancelled")
+                raise
+        yield {"type": "audio", "data": b"MP3DATA"}
+
+    monkeypatch.setattr(Communicate, "_Communicate__stream", fake_stream)
+    text = "word " * 2000
+    comm = Communicate(text)
+    # texts is a generator, so count the chunks on a separate instance
+    # to leave comm's untouched.
+    assert len(list(Communicate(text).texts)) > 2
+
+    start = time.monotonic()
+    # Close the generator explicitly so the test doesn't depend on
+    # CPython's refcounting to run its cleanup on break.
+    with contextlib.closing(comm.stream_sync()) as chunks:
+        for _ in chunks:
+            break
+    assert time.monotonic() - start < 5
+    # The break may land before or during the second request, never after it.
+    assert requests in (["started"], ["started", "started", "cancelled"])
+
+
+def test_stream_sync_inside_running_event_loop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """stream_sync() must work when the caller already runs an event loop."""
+
+    async def fake_stream(self: Communicate) -> Any:
+        yield {"type": "audio", "data": b"MP3DATA"}
+
+    monkeypatch.setattr(Communicate, "_Communicate__stream", fake_stream)
+
+    async def scenario() -> list[Any]:
+        return list(Communicate("hello").stream_sync())
+
+    assert run(scenario()) == [{"type": "audio", "data": b"MP3DATA"}]
+
+
+def test_save_sync_writes_audio_and_metadata(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    """save_sync() writes the audio and boundary metadata like save()."""
+    boundary = {"type": "WordBoundary", "offset": 0, "duration": 1, "text": "hi"}
+
+    async def fake_stream(self: Communicate) -> Any:
+        yield {"type": "audio", "data": b"MP3DATA"}
+        yield boundary
+
+    monkeypatch.setattr(Communicate, "_Communicate__stream", fake_stream)
+    audio, metadata = tmp_path / "out.mp3", tmp_path / "out.jsonl"
+    Communicate("hello").save_sync(str(audio), str(metadata))
+
+    assert audio.read_bytes() == b"MP3DATA"
+    assert metadata.read_text(encoding="utf-8").splitlines() == [
+        '{"type": "WordBoundary", "offset": 0, "duration": 1, "text": "hi"}'
+    ]
