@@ -2,12 +2,15 @@
 
 import asyncio
 import io
+from collections.abc import AsyncGenerator
 from pathlib import Path
 from unittest import mock
 
 import pytest
 
 from edge_tts.cli import CLIArgs, _run_tts, _should_show_progress, amain
+from edge_tts.progress import ProgressBar
+from edge_tts.typing import TTSChunk
 
 
 def _make_args(**overrides: object) -> CLIArgs:
@@ -66,3 +69,33 @@ def test_stdin_is_read_as_utf8(source: str) -> None:
     ):
         asyncio.run(amain())
     assert run_tts.call_args.args[0].text == text
+
+
+def test_progress_follows_text_with_control_characters(tmp_path: Path) -> None:
+    # The service is sent the text after remove_incompatible_characters(), so
+    # a vertical tab (common in OCR-ed PDFs) comes back as a space in the
+    # boundary text. The bar must search the same text or it never advances.
+    bars: list[ProgressBar] = []
+
+    class RecordingBar(ProgressBar):
+        def __init__(self, text: str) -> None:
+            super().__init__(text, stream=io.StringIO(), width=40)
+            bars.append(self)
+
+    async def fake_stream(_self: object) -> AsyncGenerator[TTSChunk, None]:
+        yield {
+            "type": "SentenceBoundary",
+            "offset": 0,
+            "duration": 10_000_000,
+            "text": "Hello world.",
+        }
+        yield {"type": "audio", "data": b"\0" * 100}
+
+    args = _make_args(text="Hello\vworld.", write_media=str(tmp_path / "out.mp3"))
+    with (
+        mock.patch("edge_tts.cli.ProgressBar", RecordingBar),
+        mock.patch("edge_tts.cli._should_show_progress", return_value=True),
+        mock.patch("edge_tts.cli.Communicate.stream", fake_stream),
+    ):
+        asyncio.run(_run_tts(args))
+    assert bars[0].text_fraction == 1.0
