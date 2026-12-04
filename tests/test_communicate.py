@@ -147,6 +147,8 @@ class TestCommunicateInit:
             ({"text": "x", "retry_delay": -1}, TypeError),
             ({"text": "x", "retry_delay": "1"}, TypeError),
             ({"text": "x", "rate": "fast"}, ValueError),
+            ({"text": "x", "boundary": "word"}, ValueError),
+            ({"text": "x", "boundary": 1}, TypeError),
         ],
     )
     def test_invalid_arguments(

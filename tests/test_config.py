@@ -85,3 +85,22 @@ class TestProsodyValidation:
             _config(
                 voice="Microsoft Server Speech Text to Speech Voice (en-US, GuyNeural)\n"
             )
+
+
+class TestBoundaryValidation:
+    @pytest.mark.parametrize("boundary", ["WordBoundary", "SentenceBoundary"])
+    def test_valid_values_accepted(self, boundary: str) -> None:
+        assert _config(boundary=boundary).boundary == boundary
+
+    @pytest.mark.parametrize(
+        "boundary",
+        ["", "word", "Word", "Sentence", "WordBoundary\n", "SentenceBoundary "],
+    )
+    def test_invalid_values_rejected(self, boundary: str) -> None:
+        with pytest.raises(ValueError, match="boundary"):
+            _config(boundary=boundary)
+
+    @pytest.mark.parametrize("boundary", [None, 123, True])
+    def test_non_str_rejected(self, boundary: object) -> None:
+        with pytest.raises(TypeError, match="boundary"):
+            _config(boundary=boundary)
