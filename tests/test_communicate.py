@@ -6,7 +6,13 @@ import pytest
 
 from edge_tts.communicate import Communicate
 from edge_tts.config import TTSConfig
-from edge_tts.protocol import get_headers_and_data, mkssml, ssml_headers_plus_data
+from edge_tts.protocol import (
+    get_headers_and_data,
+    mkssml,
+    parse_binary_message,
+    parse_text_message,
+    ssml_headers_plus_data,
+)
 from edge_tts.text import remove_incompatible_characters, split_text_by_byte_length
 
 
@@ -28,6 +34,64 @@ class TestGetHeadersAndData:
     def test_rejects_str(self) -> None:
         with pytest.raises(TypeError):
             get_headers_and_data("Path:audio", 10)  # type: ignore[arg-type]
+
+    @pytest.mark.parametrize("header_length", [-1, 11, 100])
+    def test_rejects_out_of_range_header_length(self, header_length: int) -> None:
+        with pytest.raises(ValueError):
+            get_headers_and_data(b"Path:audio", header_length)
+
+    def test_rejects_malformed_header_line(self) -> None:
+        with pytest.raises(ValueError):
+            get_headers_and_data(b"NotAHeader\r\n\r\n", 10)
+
+
+class TestParseMessages:
+    def test_parse_text_message(self) -> None:
+        headers, body = parse_text_message(b"Path:audio\r\nX-RequestId:abc\r\n\r\nBODY")
+        assert headers == {b"Path": b"audio", b"X-RequestId": b"abc"}
+        assert body == b"BODY"
+
+    def test_parse_text_message_rejects_invalid_input(self) -> None:
+        with pytest.raises(TypeError):
+            parse_text_message("Path:audio\r\n\r\n")  # type: ignore[arg-type]
+        with pytest.raises(ValueError):
+            parse_text_message(b"Path:audio")
+        with pytest.raises(ValueError):
+            parse_text_message(b"NotAHeader\r\n\r\nBODY")
+
+    @pytest.mark.parametrize(
+        "raw_headers",
+        [
+            b"Path:audio\r\nX-RequestId:abc\r\n",
+            b"Path:audio\r\nX-RequestId:abc",
+        ],
+    )
+    def test_parse_binary_message(self, raw_headers: bytes) -> None:
+        frame = len(raw_headers).to_bytes(2, "big") + raw_headers + b"MP3"
+        headers, body = parse_binary_message(frame)
+        assert headers == {b"Path": b"audio", b"X-RequestId": b"abc"}
+        assert body == b"MP3"
+
+    def test_parse_binary_message_zero_header_length(self) -> None:
+        assert parse_binary_message(b"\x00\x00MP3") == ({}, b"MP3")
+
+    @pytest.mark.parametrize(
+        "frame",
+        [
+            b"",
+            b"\x00",
+            b"\x00\x05abc",
+            b"\x00\x05abcd",
+            len(b"NotAHeader").to_bytes(2, "big") + b"NotAHeader",
+        ],
+    )
+    def test_parse_binary_message_rejects_malformed_frames(self, frame: bytes) -> None:
+        with pytest.raises(ValueError):
+            parse_binary_message(frame)
+
+    def test_parse_binary_message_rejects_str(self) -> None:
+        with pytest.raises(TypeError):
+            parse_binary_message("abc")  # type: ignore[arg-type]
 
 
 class TestRemoveIncompatibleCharacters:
