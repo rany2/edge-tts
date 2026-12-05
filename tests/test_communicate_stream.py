@@ -265,6 +265,35 @@ def test_stream_sync_stops_when_consumer_breaks(
     assert requests in (["started"], ["started", "started", "cancelled"])
 
 
+def test_stream_closes_connection_when_consumer_breaks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Closing stream() early must close the open request right away, not
+    leave it for the garbage collector (which may run after the loop ends
+    and print "Unclosed client session")."""
+    events: list[str] = []
+
+    async def fake_stream(self: Communicate) -> Any:
+        try:
+            yield {"type": "audio", "data": b"MP3DATA"}
+            yield {"type": "audio", "data": b"MP3DATA"}
+        finally:
+            await asyncio.sleep(0)  # stands in for closing the WebSocket
+            events.append("closed")
+
+    monkeypatch.setattr(Communicate, "_Communicate__stream", fake_stream)
+
+    async def scenario() -> None:
+        chunks = Communicate("hello").stream()
+        async for _ in chunks:
+            break
+        await chunks.aclose()
+        events.append("after aclose")
+
+    run(scenario())
+    assert events == ["closed", "after aclose"]
+
+
 def test_stream_sync_inside_running_event_loop(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

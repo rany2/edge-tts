@@ -404,8 +404,9 @@ class Communicate:
             while True:
                 self.state["chunk_audio_bytes"] = 0
                 yielded = False
+                responses = self.__stream()
                 try:
-                    async for message in self.__stream():
+                    async for message in responses:
                         yielded = True
                         yield message
                     break
@@ -421,6 +422,10 @@ class Communicate:
                         raise
                     await asyncio.sleep(self.retry_delay * 2**retries)
                     retries += 1
+                finally:
+                    # If the caller stops early, close the connection now
+                    # rather than whenever the inner generator is collected.
+                    await responses.aclose()
 
     @contextmanager
     def __open_outputs(
