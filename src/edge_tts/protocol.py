@@ -7,6 +7,18 @@ from typing import Union
 from .config import TTSConfig
 
 
+def _parse_headers(header_bytes: bytes) -> dict[bytes, bytes]:
+    headers: dict[bytes, bytes] = {}
+    for line in header_bytes.split(b"\r\n"):
+        if not line:
+            continue
+        key, sep, value = line.partition(b":")
+        if not sep:
+            raise ValueError(f"Malformed header line: {line!r}")
+        headers[key] = value
+    return headers
+
+
 def get_headers_and_data(
     data: bytes, header_length: int
 ) -> tuple[dict[bytes, bytes], bytes]:
@@ -22,13 +34,38 @@ def get_headers_and_data(
     """
     if not isinstance(data, bytes):
         raise TypeError("data must be bytes")
+    if header_length < 0 or header_length > len(data):
+        raise ValueError("header_length is out of range")
 
-    headers = {}
-    for line in data[:header_length].split(b"\r\n"):
-        key, value = line.split(b":", 1)
-        headers[key] = value
+    return _parse_headers(data[:header_length]), data[header_length + 2 :]
 
-    return headers, data[header_length + 2 :]
+
+def parse_text_message(data: bytes) -> tuple[dict[bytes, bytes], bytes]:
+    """Parse a CRLF-delimited text WebSocket frame into headers and body."""
+    if not isinstance(data, bytes):
+        raise TypeError("data must be bytes")
+
+    header_length = data.find(b"\r\n\r\n")
+    if header_length < 0:
+        raise ValueError("Received text message without a header separator.")
+
+    return _parse_headers(data[:header_length]), data[header_length + 4 :]
+
+
+def parse_binary_message(data: bytes) -> tuple[dict[bytes, bytes], bytes]:
+    """Parse a length-prefixed binary WebSocket frame into headers and payload."""
+    if not isinstance(data, bytes):
+        raise TypeError("data must be bytes")
+    if len(data) < 2:
+        raise ValueError(
+            "We received a binary message, but it is missing the header length."
+        )
+
+    header_length = int.from_bytes(data[:2], "big")
+    if header_length + 2 > len(data):
+        raise ValueError("The header length is greater than the length of the data.")
+
+    return _parse_headers(data[2 : 2 + header_length]), data[2 + header_length :]
 
 
 def connect_id() -> str:
