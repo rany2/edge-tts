@@ -20,6 +20,12 @@ class TestCleanContent:
             ("\nfoo\n\nbar\n", "foo\nbar"),
             ("foo\n", "foo"),  # Regression test for #521.
             ("\n\n\nfoo", "foo"),
+            ("foo\r\n", "foo"),
+            ("foo\r\n\r\nbar", "foo\nbar"),
+            ("\r\nfoo\r\n\r\nbar\r\n", "foo\nbar"),
+            ("foo\r\rbar", "foo\nbar"),
+            ("foo\n   \nbar", "foo\nbar"),
+            ("  foo\n  bar", "  foo\n  bar"),
         ],
     )
     def test_cases(self, content: str, expected: str) -> None:
@@ -63,6 +69,11 @@ class TestCompose:
         # Regression test for #521.
         assert compose([_sub(1, 0, 1, "foo\n")]) == (
             "1\n00:00:00,000 --> 00:00:01,000\nfoo\n\n"
+        )
+
+    def test_crlf_and_whitespace_blank_lines_do_not_split_cue(self) -> None:
+        assert compose([_sub(1, 0, 1, "\r\nfoo\r\n\r\nbar\n   \nbaz\r\n")]) == (
+            "1\n00:00:00,000 --> 00:00:01,000\nfoo\nbar\nbaz\n\n"
         )
 
     def test_sorts_and_reindexes(self) -> None:

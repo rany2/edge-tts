@@ -10,12 +10,9 @@ This file is licensed under the MIT License (MIT).
 See the LICENSE file for details.
 """
 
-import re
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from datetime import timedelta
-
-_BLANK_LINES = re.compile(r"\n\n+")
 
 
 @dataclass(frozen=True)
@@ -48,7 +45,7 @@ def format_timestamp(delta: timedelta) -> str:
 def clean_content(content: str) -> str:
     """Strip leading/trailing blank lines and collapse blank lines inside,
     since a blank line ends an SRT block."""
-    return _BLANK_LINES.sub("\n", content.strip("\n"))
+    return "\n".join(line for line in content.splitlines() if line.strip())
 
 
 def _is_useful(sub: Subtitle) -> bool:
