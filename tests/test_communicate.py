@@ -1,12 +1,20 @@
 """Tests for the pure helpers and offline behaviour of edge_tts.communicate."""
 
+import locale
+import time
+from unittest import mock
 from xml.sax.saxutils import escape
 
 import pytest
 
 from edge_tts.communicate import Communicate
 from edge_tts.config import TTSConfig
-from edge_tts.protocol import get_headers_and_data, mkssml, ssml_headers_plus_data
+from edge_tts.protocol import (
+    date_to_string,
+    get_headers_and_data,
+    mkssml,
+    ssml_headers_plus_data,
+)
 from edge_tts.text import remove_incompatible_characters, split_text_by_byte_length
 
 
@@ -124,6 +132,98 @@ class TestSsml:
             "X-Timestamp:tsZ\r\n"
             "Path:ssml\r\n\r\n<speak/>"
         )
+
+
+class TestDateToString:
+    @pytest.mark.parametrize(
+        "ts, expected",
+        [
+            (
+                time.struct_time((2026, 1, 5, 1, 2, 3, 0, 5, 0)),
+                "Mon Jan 05 2026 01:02:03 GMT+0000 (Coordinated Universal Time)",
+            ),
+            (
+                time.struct_time((2026, 2, 3, 4, 5, 6, 1, 34, 0)),
+                "Tue Feb 03 2026 04:05:06 GMT+0000 (Coordinated Universal Time)",
+            ),
+            (
+                time.struct_time((2026, 3, 4, 7, 8, 9, 2, 63, 0)),
+                "Wed Mar 04 2026 07:08:09 GMT+0000 (Coordinated Universal Time)",
+            ),
+            (
+                time.struct_time((2026, 4, 2, 10, 11, 12, 3, 92, 0)),
+                "Thu Apr 02 2026 10:11:12 GMT+0000 (Coordinated Universal Time)",
+            ),
+            (
+                time.struct_time((2026, 5, 1, 13, 14, 15, 4, 121, 0)),
+                "Fri May 01 2026 13:14:15 GMT+0000 (Coordinated Universal Time)",
+            ),
+            (
+                time.struct_time((2026, 6, 6, 16, 17, 18, 5, 157, 0)),
+                "Sat Jun 06 2026 16:17:18 GMT+0000 (Coordinated Universal Time)",
+            ),
+            (
+                time.struct_time((2026, 7, 5, 19, 20, 21, 6, 186, 0)),
+                "Sun Jul 05 2026 19:20:21 GMT+0000 (Coordinated Universal Time)",
+            ),
+            (
+                time.struct_time((2026, 8, 10, 0, 0, 0, 0, 222, 0)),
+                "Mon Aug 10 2026 00:00:00 GMT+0000 (Coordinated Universal Time)",
+            ),
+            (
+                time.struct_time((2026, 9, 15, 23, 59, 59, 1, 258, 0)),
+                "Tue Sep 15 2026 23:59:59 GMT+0000 (Coordinated Universal Time)",
+            ),
+            (
+                time.struct_time((2026, 10, 21, 12, 30, 45, 2, 294, 0)),
+                "Wed Oct 21 2026 12:30:45 GMT+0000 (Coordinated Universal Time)",
+            ),
+            (
+                time.struct_time((2026, 11, 19, 8, 9, 10, 3, 323, 0)),
+                "Thu Nov 19 2026 08:09:10 GMT+0000 (Coordinated Universal Time)",
+            ),
+            (
+                time.struct_time((2026, 12, 6, 1, 2, 3, 6, 340, 0)),
+                "Sun Dec 06 2026 01:02:03 GMT+0000 (Coordinated Universal Time)",
+            ),
+        ],
+    )
+    def test_formats_english_utc_string(
+        self, ts: time.struct_time, expected: str
+    ) -> None:
+        with mock.patch("edge_tts.protocol.time.gmtime", return_value=ts):
+            assert date_to_string() == expected
+
+    def test_independent_of_lc_time_locale(self) -> None:
+        sample = time.struct_time((2026, 12, 6, 1, 2, 3, 6, 340, 0))
+        prev_locale = locale.setlocale(locale.LC_TIME)
+        try:
+            switched = False
+            for candidate in (
+                "fr_FR.UTF-8",
+                "fr_FR",
+                "de_DE.UTF-8",
+                "de_DE",
+                "es_ES.UTF-8",
+                "es_ES",
+            ):
+                try:
+                    locale.setlocale(locale.LC_TIME, candidate)
+                except locale.Error:
+                    continue
+                if time.strftime("%a %b", sample) != "Sun Dec":
+                    switched = True
+                    break
+            if not switched:
+                pytest.skip("no non-English LC_TIME locale installed")
+
+            with mock.patch("edge_tts.protocol.time.gmtime", return_value=sample):
+                assert (
+                    date_to_string()
+                    == "Sun Dec 06 2026 01:02:03 GMT+0000 (Coordinated Universal Time)"
+                )
+        finally:
+            locale.setlocale(locale.LC_TIME, prev_locale)
 
 
 class TestCommunicateInit:
