@@ -168,7 +168,7 @@ async def amain() -> None:
     )
     parser.add_argument(
         "--write-subtitles",
-        help="send subtitle output to provided file instead of stderr",
+        help="write subtitles to a file, or '-' for stderr",
     )
     parser.add_argument("--proxy", help="use a proxy for TTS and voice list.")
     parser.add_argument(
