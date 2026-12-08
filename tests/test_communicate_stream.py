@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import json
 import time
 from collections.abc import Iterator
 from types import SimpleNamespace
@@ -18,6 +19,7 @@ from edge_tts.exceptions import (
     IncompleteAudio,
     NoAudioReceived,
 )
+from edge_tts.typing import TTSChunk
 
 
 def text_msg(path: str) -> SimpleNamespace:
@@ -135,6 +137,46 @@ def test_complete_response(serve: Any) -> None:
     calls = serve(COMPLETE)
     assert run(collect(Communicate("hi"))) == b"MP3DATA"
     assert calls["connections"] == 1
+
+
+def test_batched_word_boundaries(serve: Any) -> None:
+    metadata = text_msg("audio.metadata")
+    metadata.data = metadata.data[:-2] + json.dumps(
+        {
+            "Metadata": [
+                {
+                    "Type": "WordBoundary",
+                    "Data": {
+                        "Offset": offset,
+                        "Duration": 100,
+                        "text": {"Text": text},
+                    },
+                }
+                for offset, text in [(0, "hello"), (100, "world")]
+            ]
+        }
+    )
+    serve(
+        [
+            text_msg("response"),
+            text_msg("turn.start"),
+            audio_msg(),
+            metadata,
+            text_msg("turn.end"),
+        ]
+    )
+    comm = Communicate("hello world", boundary="WordBoundary")
+
+    async def boundaries() -> list[TTSChunk]:
+        return [
+            chunk async for chunk in comm.stream() if chunk["type"] == "WordBoundary"
+        ]
+
+    assert run(boundaries()) == [
+        {"type": "WordBoundary", "offset": 0, "duration": 100, "text": "hello"},
+        {"type": "WordBoundary", "offset": 100, "duration": 100, "text": "world"},
+    ]
+    assert comm.state["last_duration_offset"] == 200
 
 
 def test_early_close_is_retried(serve: Any) -> None:

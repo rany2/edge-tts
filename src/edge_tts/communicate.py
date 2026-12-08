@@ -175,7 +175,8 @@ class Communicate:
             "cumulative_audio_bytes": 0,
         }
 
-    def __parse_metadata(self, data: bytes) -> TTSChunk:
+    def __parse_metadata(self, data: bytes) -> Generator[TTSChunk, None, None]:
+        metadata_found = False
         for meta_obj in json.loads(data)["Metadata"]:
             meta_type = meta_obj["Type"]
             if meta_type in ("WordBoundary", "SentenceBoundary"):
@@ -183,16 +184,19 @@ class Communicate:
                     meta_obj["Data"]["Offset"] + self.state["offset_compensation"]
                 )
                 current_duration = meta_obj["Data"]["Duration"]
-                return {
+                metadata_found = True
+                yield {
                     "type": meta_type,
                     "offset": current_offset,
                     "duration": current_duration,
                     "text": unescape(meta_obj["Data"]["text"]["Text"]),
                 }
+                continue
             if meta_type in ("SessionEnd",):
                 continue
             raise UnknownResponse(f"Unknown metadata type: {meta_type}")
-        raise UnexpectedResponse("No WordBoundary metadata found")
+        if not metadata_found:
+            raise UnexpectedResponse("No WordBoundary metadata found")
 
     def __compensate_offset(self) -> None:
         """Update inter-chunk offset_compensation from cumulative CBR audio bytes.
@@ -293,13 +297,13 @@ class Communicate:
                         received_paths.append(path.decode("utf-8", "replace"))
                     if path == b"audio.metadata":
                         # Parse the metadata and yield it.
-                        parsed_metadata = self.__parse_metadata(data)
-                        yield parsed_metadata
+                        for parsed_metadata in self.__parse_metadata(data):
+                            yield parsed_metadata
 
-                        # Update the last duration offset for use by the next SSML request.
-                        self.state["last_duration_offset"] = (
-                            parsed_metadata["offset"] + parsed_metadata["duration"]
-                        )
+                            # Update the last duration offset for use by the next SSML request.
+                            self.state["last_duration_offset"] = (
+                                parsed_metadata["offset"] + parsed_metadata["duration"]
+                            )
                     elif path == b"turn.end":
                         # Compute inter-chunk offset from actual CBR
                         # audio bytes (see __compensate_offset).
