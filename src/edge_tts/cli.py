@@ -10,6 +10,7 @@ from tabulate import tabulate
 from . import Communicate, SubMaker, list_voices
 from .constants import DEFAULT_VOICE
 from .progress import ProgressBar
+from .text import remove_incompatible_characters
 from .version import __version__
 
 
@@ -92,7 +93,13 @@ async def _run_tts(args: CLIArgs) -> None:
         proxy=args.proxy,
     )
     submaker = SubMaker()
-    progress = ProgressBar(args.text) if _should_show_progress(args) else None
+    # The bar looks for the spoken text in the source text, so give it the text
+    # the service is sent: control characters come back as spaces.
+    progress = (
+        ProgressBar(remove_incompatible_characters(args.text))
+        if _should_show_progress(args)
+        else None
+    )
     audio_file: Optional[BinaryIO] = None
     sub_file: Optional[TextIO] = None
     try:
