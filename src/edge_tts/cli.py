@@ -115,7 +115,8 @@ async def _run_tts(args: CLIArgs) -> None:
                 if progress is not None:
                     progress.add_audio_bytes(len(chunk["data"]))
             elif chunk["type"] in ("WordBoundary", "SentenceBoundary"):
-                submaker.feed(chunk)
+                if sub_file is not None:
+                    submaker.feed(chunk)
                 if progress is not None:
                     progress.advance(chunk["text"])
                     progress.set_audio_timeline(
