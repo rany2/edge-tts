@@ -2,12 +2,14 @@
 
 import asyncio
 import io
+from collections.abc import AsyncIterator
 from pathlib import Path
 from unittest import mock
 
 import pytest
 
 from edge_tts.cli import CLIArgs, _run_tts, _should_show_progress, amain
+from edge_tts.typing import TTSChunk
 
 
 def _make_args(**overrides: object) -> CLIArgs:
@@ -50,6 +52,28 @@ def test_output_open_failure_preserves_original_error(
     # the real OSError rather than an unrelated error from cleanup.
     with pytest.raises(OSError):
         asyncio.run(_run_tts(_make_args(**{field: str(tmp_path)})))
+
+
+def test_audio_only_keeps_progress_without_collecting_subtitles(tmp_path: Path) -> None:
+    async def stream() -> AsyncIterator[TTSChunk]:
+        yield {"type": "WordBoundary", "text": "hello", "offset": 0, "duration": 1000}
+        yield {"type": "audio", "data": b"audio"}
+
+    media = tmp_path / "hello.mp3"
+    args = _make_args(write_media=str(media), no_progress=False)
+    with (
+        mock.patch("edge_tts.cli.Communicate") as communicate,
+        mock.patch("edge_tts.cli.SubMaker.feed") as feed,
+        mock.patch("edge_tts.cli.ProgressBar") as progress,
+        mock.patch("sys.stderr.isatty", return_value=True),
+    ):
+        communicate.return_value.stream.return_value = stream()
+        asyncio.run(_run_tts(args))
+
+    assert media.read_bytes() == b"audio"
+    progress.return_value.advance.assert_called_once_with("hello")
+    progress.return_value.set_audio_timeline.assert_called_once_with(1000)
+    feed.assert_not_called()
 
 
 @pytest.mark.parametrize("source", ["-", "/dev/stdin"])
