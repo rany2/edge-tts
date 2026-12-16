@@ -38,8 +38,9 @@ from .network import SSL_CTX, ws_receive_timeout
 from .protocol import (
     connect_id,
     date_to_string,
-    get_headers_and_data,
     mkssml,
+    parse_binary_message,
+    parse_text_message,
     ssml_headers_plus_data,
 )
 from .text import remove_incompatible_characters, split_text_by_byte_length
@@ -283,10 +284,12 @@ class Communicate:
 
             async for received in websocket:
                 if received.type == aiohttp.WSMsgType.TEXT:
-                    encoded_data: bytes = received.data.encode("utf-8")
-                    parameters, data = get_headers_and_data(
-                        encoded_data, encoded_data.find(b"\r\n\r\n")
-                    )
+                    try:
+                        parameters, data = parse_text_message(
+                            received.data.encode("utf-8")
+                        )
+                    except ValueError as err:
+                        raise UnexpectedResponse(str(err)) from err
 
                     path = parameters.get(b"Path", None)
                     if path is not None:
@@ -309,23 +312,10 @@ class Communicate:
                     elif path not in (b"response", b"turn.start"):
                         raise UnknownResponse("Unknown path received")
                 elif received.type == aiohttp.WSMsgType.BINARY:
-                    # Message is too short to contain header length.
-                    if len(received.data) < 2:
-                        raise UnexpectedResponse(
-                            "We received a binary message, but it is missing the header length."
-                        )
-
-                    # The first two bytes of the binary message contain the header length.
-                    header_length = int.from_bytes(received.data[:2], "big")
-                    if header_length > len(received.data):
-                        raise UnexpectedResponse(
-                            "The header length is greater than the length of the data."
-                        )
-
-                    # Parse the headers and data from the binary message.
-                    parameters, data = get_headers_and_data(
-                        received.data, header_length
-                    )
+                    try:
+                        parameters, data = parse_binary_message(received.data)
+                    except ValueError as err:
+                        raise UnexpectedResponse(str(err)) from err
 
                     # Check if the path is audio.
                     if parameters.get(b"Path") != b"audio":

@@ -3,7 +3,7 @@
 import asyncio
 import contextlib
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from types import SimpleNamespace
 from typing import Any, Optional
 
@@ -17,6 +17,7 @@ from edge_tts.exceptions import (
     ConnectionClosedBeforeAudio,
     IncompleteAudio,
     NoAudioReceived,
+    UnexpectedResponse,
 )
 
 
@@ -299,3 +300,71 @@ def test_save_sync_writes_audio_and_metadata(
     assert metadata.read_text(encoding="utf-8").splitlines() == [
         '{"type": "WordBoundary", "offset": 0, "duration": 1, "text": "hi"}'
     ]
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        pytest.param(
+            b"Path:audio\r\nContent-Type:audio/mpeg\r\nX-RequestId:abc\r\n",
+            id="path-first",
+        ),
+        pytest.param(
+            b"X-RequestId:abc\r\nContent-Type:audio/mpeg\r\nPath:audio",
+            id="no-trailing-crlf",
+        ),
+    ],
+)
+def test_binary_frame_parses_headers_after_length_prefix(
+    serve: Callable[[list[SimpleNamespace]], dict[str, int]], headers: bytes
+) -> None:
+    frame = SimpleNamespace(
+        type=aiohttp.WSMsgType.BINARY,
+        data=len(headers).to_bytes(2, "big") + headers + b"MP3DATA",
+    )
+    end_frame = SimpleNamespace(
+        type=aiohttp.WSMsgType.BINARY,
+        data=len(b"Path:audio\r\n").to_bytes(2, "big") + b"Path:audio\r\n",
+    )
+    serve([text_msg("response"), frame, end_frame, text_msg("turn.end")])
+    assert run(collect(Communicate("hi"))) == b"MP3DATA"
+
+
+@pytest.mark.parametrize(
+    "bad_msg",
+    [
+        pytest.param(
+            SimpleNamespace(type=aiohttp.WSMsgType.BINARY, data=b"\x00\x05abc"),
+            id="binary-header-equals-total-length",
+        ),
+        pytest.param(
+            SimpleNamespace(type=aiohttp.WSMsgType.BINARY, data=b"\x00\x05abcd"),
+            id="binary-header-off-by-one",
+        ),
+        pytest.param(
+            SimpleNamespace(type=aiohttp.WSMsgType.BINARY, data=b"\x00\x00"),
+            id="binary-zero-header-length",
+        ),
+        pytest.param(
+            SimpleNamespace(
+                type=aiohttp.WSMsgType.BINARY,
+                data=len(b"NotAHeader").to_bytes(2, "big") + b"NotAHeader",
+            ),
+            id="binary-malformed-header",
+        ),
+        pytest.param(
+            SimpleNamespace(type=aiohttp.WSMsgType.TEXT, data="malformed"),
+            id="text-missing-separator",
+        ),
+        pytest.param(
+            SimpleNamespace(type=aiohttp.WSMsgType.TEXT, data="NotAHeader\r\n\r\n{}"),
+            id="text-malformed-header",
+        ),
+    ],
+)
+def test_malformed_frames_raise_unexpected_response(
+    serve: Callable[[list[SimpleNamespace]], dict[str, int]], bad_msg: SimpleNamespace
+) -> None:
+    serve([bad_msg])
+    with pytest.raises(UnexpectedResponse):
+        run(collect(Communicate("hi")))
