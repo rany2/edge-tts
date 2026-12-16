@@ -89,6 +89,16 @@ class TestSplitTextByByteLength:
         # Splitting may only drop whitespace, never content.
         assert b"".join(b"".join(chunks).split()) == b"".join(text.encode().split())
 
+    def test_mixed_boundaries_across_successive_windows(self) -> None:
+        text = "intro x\n完結&amp;🦊\nnext &lt;end"
+        assert list(split_text_by_byte_length(text, 9)) == [
+            b"intro x",
+            "完結".encode(),
+            "&amp;🦊".encode(),
+            b"next",
+            b"&lt;end",
+        ]
+
     def test_entity_larger_than_limit_raises(self) -> None:
         with pytest.raises(ValueError):
             list(split_text_by_byte_length("&amp;&amp;", 3))

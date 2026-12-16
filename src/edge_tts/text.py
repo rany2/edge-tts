@@ -149,18 +149,22 @@ def split_text_by_byte_length(
     if byte_length <= 0:
         raise ValueError("byte_length must be greater than 0")
 
-    while len(text) > byte_length:
+    # Slice only the current window. Copying the entire remaining text for
+    # each chunk makes splitting long documents quadratic.
+    start = 0
+    while len(text) - start > byte_length:
+        window = text[start : start + byte_length]
         # Find the initial split point based on whitespace or UTF-8 boundary
-        split_at = _find_last_newline_or_space_within_limit(text, byte_length)
+        split_at = _find_last_newline_or_space_within_limit(window, byte_length)
 
         if split_at < 0:
             ## No newline or space found, so we need to find a safe UTF-8 split point
-            split_at = _find_safe_utf8_split_point(text[:byte_length])
+            split_at = _find_safe_utf8_split_point(window)
 
         # Adjust the split point to avoid cutting in the middle of an xml entity, such as '&amp;'
-        split_at = _adjust_split_point_for_xml_entity(text, split_at)
+        split_at = _adjust_split_point_for_xml_entity(window, split_at)
 
-        if split_at < 0 or (split_at == 0 and not text[:1].isspace()):
+        if split_at < 0 or (split_at == 0 and not window[:1].isspace()):
             # This should not happen if byte_length is reasonable,
             # but guards against edge cases. Skipping a byte here would
             # silently drop part of a character or entity.
@@ -170,16 +174,15 @@ def split_text_by_byte_length(
             )
 
         # Yield the chunk
-        chunk = text[:split_at].strip()
+        chunk = window[:split_at].strip()
         if chunk:
             yield chunk
 
-        # Prepare for the next iteration
-        # If split_at is 0, the text starts with whitespace that strip() would
+        # If split_at is 0, the window starts with whitespace that strip() would
         # remove anyway, so advance by 1 to avoid an infinite loop
-        text = text[split_at if split_at > 0 else 1 :]
+        start += max(1, split_at)
 
     # Yield the remaining part
-    remaining_chunk = text.strip()
+    remaining_chunk = text[start:].strip()
     if remaining_chunk:
         yield remaining_chunk
