@@ -14,6 +14,7 @@ extrapolates to the total length of the audio. In that same run the estimate
 settled within 1% of the true total after 0.6 seconds of a 3.9 second job.
 """
 
+import os
 import shutil
 import sys
 import time
@@ -102,7 +103,15 @@ class ProgressBar:
         self._text = text
         self._stream: TextIO = stream if stream is not None else sys.stderr
         if width is None:
-            width = shutil.get_terminal_size((DEFAULT_WIDTH, 24)).columns - 1
+            # Measure the terminal the bar is drawn on. shutil measures stdout,
+            # which is often piped or redirected (e.g. audio piped to a player).
+            try:
+                columns = os.get_terminal_size(self._stream.fileno()).columns
+            except (AttributeError, OSError, ValueError):
+                columns = 0
+            if not columns:
+                columns = shutil.get_terminal_size((DEFAULT_WIDTH, 24)).columns
+            width = columns - 1
         self._width = width
         self._min_interval = min_interval
         self._time_fn = time_fn

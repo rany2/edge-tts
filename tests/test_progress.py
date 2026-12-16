@@ -1,6 +1,7 @@
 """Tests for edge_tts.progress."""
 
 import io
+import os
 
 import pytest
 
@@ -115,6 +116,35 @@ class TestProgressBar:
         _bar(stream=stream, width=50).render()
         lines: list[str] = stream.getvalue().split("\r")[1:]
         assert all(len(line) == 50 for line in lines)
+
+    def test_default_width_is_measured_on_the_stream(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Audio piped to a player: stdout is not a terminal, but the bar is
+        # drawn on stderr, a 40 column terminal, so it must fit in that,
+        # whatever COLUMNS says.
+        def get_terminal_size(fd: int = 1) -> os.terminal_size:
+            if fd == 2:
+                return os.terminal_size((40, 24))
+            raise OSError("not a terminal")
+
+        class Stderr(io.StringIO):
+            def fileno(self) -> int:
+                return 2
+
+        monkeypatch.setenv("COLUMNS", "80")
+        monkeypatch.setattr(os, "get_terminal_size", get_terminal_size)
+        stream = Stderr()
+        ProgressBar("one two", stream=stream).render()
+        assert [len(line) for line in stream.getvalue().split("\r")[1:]] == [39]
+
+    def test_default_width_falls_back_when_stream_is_not_a_terminal(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("COLUMNS", "50")
+        stream = io.StringIO()
+        ProgressBar("one two", stream=stream).render()
+        assert [len(line) for line in stream.getvalue().split("\r")[1:]] == [49]
 
     def test_finish_shows_100_percent_once(self) -> None:
         stream = io.StringIO()
