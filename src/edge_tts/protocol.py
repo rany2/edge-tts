@@ -6,6 +6,23 @@ from typing import Union
 
 from .config import TTSConfig
 
+_DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+_MONTHS = (
+    "",
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec",
+)
+
 
 def get_headers_and_data(
     data: bytes, header_length: int
@@ -73,12 +90,15 @@ def date_to_string() -> str:
     Returns:
         str: Javascript-style date string.
     """
-    # %Z is not what we want, but it's the only way to get the timezone
-    # without having to use a library. We'll just use UTC and hope for the best.
-    # For example, right now %Z would return EEST when we need it to return
-    # Eastern European Summer Time.
-    return time.strftime(
-        "%a %b %d %Y %H:%M:%S GMT+0000 (Coordinated Universal Time)", time.gmtime()
+    # Format weekday and month names directly instead of using time.strftime's
+    # locale-dependent %a/%b directives, keeping the UTC header ASCII English
+    # regardless of LC_TIME.
+    now = time.gmtime()
+    return (
+        f"{_DAYS[now.tm_wday]} {_MONTHS[now.tm_mon]} "
+        f"{now.tm_mday:02d} {now.tm_year:04d} "
+        f"{now.tm_hour:02d}:{now.tm_min:02d}:{now.tm_sec:02d} "
+        "GMT+0000 (Coordinated Universal Time)"
     )
 
 
