@@ -101,6 +101,12 @@ class TestRemoveIncompatibleCharacters:
     def test_keeps_tab_newline_and_carriage_return(self) -> None:
         assert remove_incompatible_characters("a\tb\nc\rd") == "a\tb\nc\rd"
 
+    def test_cleans_c0_controls_without_changing_other_unicode(self) -> None:
+        controls = "".join(chr(code) for code in range(32))
+        allowed = "é 中文 🎵\x7f\x85"
+        expected = " " * 9 + "\t\n  \r" + " " * 18
+        assert remove_incompatible_characters(controls + allowed) == expected + allowed
+
     def test_accepts_bytes(self) -> None:
         assert remove_incompatible_characters("é\v".encode()) == "é "
 

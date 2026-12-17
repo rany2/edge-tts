@@ -3,6 +3,9 @@
 from collections.abc import Generator
 from typing import Union
 
+# Keep tab (9), LF (10) and CR (13), which are allowed by XML.
+_INCOMPATIBLE_CHARACTERS = dict.fromkeys((*range(9), 11, 12, *range(14, 32)), " ")
+
 
 def remove_incompatible_characters(string: Union[str, bytes]) -> str:
     """
@@ -22,14 +25,7 @@ def remove_incompatible_characters(string: Union[str, bytes]) -> str:
     if not isinstance(string, str):
         raise TypeError("string must be str or bytes")
 
-    chars: list[str] = list(string)
-
-    for idx, char in enumerate(chars):
-        code: int = ord(char)
-        if (0 <= code <= 8) or (11 <= code <= 12) or (14 <= code <= 31):
-            chars[idx] = " "
-
-    return "".join(chars)
+    return string.translate(_INCOMPATIBLE_CHARACTERS)
 
 
 def _find_last_newline_or_space_within_limit(text: bytes, limit: int) -> int:
