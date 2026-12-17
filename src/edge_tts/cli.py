@@ -127,7 +127,7 @@ async def _run_tts(args: CLIArgs) -> None:
         if progress is not None:
             progress.finish()
 
-        if sub_file is sys.stderr:
+        if sub_file is not None and sub_file is sys.stderr:
             # Encode as UTF-8 like --write-subtitles to a file, not in the
             # locale encoding (which escapes most scripts on Windows).
             sys.stderr.flush()
