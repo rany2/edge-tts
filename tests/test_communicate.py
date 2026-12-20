@@ -1,5 +1,7 @@
 """Tests for the pure helpers and offline behaviour of edge_tts.communicate."""
 
+import time
+from unittest import mock
 from xml.sax.saxutils import escape
 
 import pytest
@@ -7,6 +9,7 @@ import pytest
 from edge_tts.communicate import Communicate
 from edge_tts.config import TTSConfig
 from edge_tts.protocol import (
+    date_to_string,
     get_headers_and_data,
     mkssml,
     parse_binary_message,
@@ -198,6 +201,26 @@ class TestSsml:
             "X-Timestamp:tsZ\r\n"
             "Path:ssml\r\n\r\n<speak/>"
         )
+
+
+class TestDateToString:
+    def test_formats_english_utc_string(self) -> None:
+        sample = time.struct_time((2026, 12, 6, 1, 2, 3, 6, 340, 0))
+        with mock.patch("edge_tts.protocol.time.gmtime", return_value=sample):
+            assert date_to_string() == (
+                "Sun Dec 06 2026 01:02:03 GMT+0000 (Coordinated Universal Time)"
+            )
+
+    def test_does_not_call_strftime(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        def boom(*args: object, **kwargs: object) -> str:
+            raise AssertionError("date_to_string must not call strftime")
+
+        sample = time.struct_time((2026, 12, 6, 1, 2, 3, 6, 340, 0))
+        monkeypatch.setattr(time, "strftime", boom)
+        with mock.patch("edge_tts.protocol.time.gmtime", return_value=sample):
+            assert date_to_string() == (
+                "Sun Dec 06 2026 01:02:03 GMT+0000 (Coordinated Universal Time)"
+            )
 
 
 class TestCommunicateInit:
