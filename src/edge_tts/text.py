@@ -1,5 +1,6 @@
 """Text preprocessing: cleaning input and splitting it into request-sized chunks."""
 
+import re
 from collections.abc import Generator
 from typing import Union
 
@@ -54,6 +55,33 @@ def _find_last_newline_or_space_within_limit(text: bytes, limit: int) -> int:
     if split_at < 0:
         split_at = text.rfind(b" ", 0, limit)
     return split_at
+
+
+# Chinese and Japanese don't put spaces between words, so long text may only be
+# splittable after punctuation. Ends of sentences are preferred over pauses
+# inside them; closing quotes and brackets stay with the text they close.
+_CJK_SPLIT_PATTERNS = tuple(
+    re.compile(f"(?:{marks})(?:」|』|”|’|）|】|》)*".encode())
+    for marks in ("。|！|？|…", "，|、|；|：")
+)
+
+
+def _find_last_cjk_punctuation(text: bytes) -> int:
+    """
+    Finds the index just after the last CJK punctuation mark in the text.
+
+    Args:
+        text (bytes): The UTF-8 encoded text to search within.
+
+    Returns:
+        int: The index after the last end of a sentence, else after the last
+             pause inside a sentence, or -1 if there is neither.
+    """
+    for pattern in _CJK_SPLIT_PATTERNS:
+        ends = [match.end() for match in pattern.finditer(text)]
+        if ends:
+            return ends[-1]
+    return -1
 
 
 def _find_safe_utf8_split_point(text_segment: bytes) -> int:
@@ -120,8 +148,8 @@ def split_text_by_byte_length(
     """
     Splits text into chunks, each not exceeding a maximum byte length.
 
-    This function prioritizes splitting at natural boundaries (newlines, spaces)
-    while ensuring that:
+    This function prioritizes splitting at natural boundaries (newlines, spaces,
+    then CJK punctuation) while ensuring that:
     1. No chunk exceeds `byte_length` bytes.
     2. Chunks do not end with an incomplete UTF-8 multi-byte character.
     3. Chunks do not split XML entities (like `&amp;`) in the middle.
@@ -158,7 +186,10 @@ def split_text_by_byte_length(
         split_at = _find_last_newline_or_space_within_limit(window, byte_length)
 
         if split_at < 0:
-            ## No newline or space found, so we need to find a safe UTF-8 split point
+            split_at = _find_last_cjk_punctuation(window)
+
+        if split_at < 0:
+            ## Nothing better was found, so we need to find a safe UTF-8 split point
             split_at = _find_safe_utf8_split_point(window)
 
         # Adjust the split point to avoid cutting in the middle of an xml entity, such as '&amp;'

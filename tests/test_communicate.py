@@ -130,6 +130,29 @@ class TestSplitTextByByteLength:
         chunks = list(split_text_by_byte_length("abcdefghij", 4))
         assert chunks == [b"abcd", b"efgh", b"ij"]
 
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            pytest.param(
+                "今天，天气好。我们去公园",
+                ["今天，天气好。", "我们去公园"],
+                id="sentence",
+            ),
+            pytest.param(
+                "今天天气，我们去公园", ["今天天气，", "我们去公园"], id="pause"
+            ),
+            pytest.param(
+                "「面白い！」と彼は言った", ["「面白い！」", "と彼は言った"], id="quote"
+            ),
+            pytest.param(
+                "你好。 我们去公园散步", ["你好。", "我们去公园散步"], id="space"
+            ),
+        ],
+    )
+    def test_splits_after_cjk_punctuation(self, text: str, expected: list[str]) -> None:
+        chunks = list(split_text_by_byte_length(text, 24))
+        assert [chunk.decode("utf-8") for chunk in chunks] == expected
+
     def test_never_splits_multibyte_character(self) -> None:
         text = "ééééé"  # 2 bytes each
         chunks = list(split_text_by_byte_length(text, 3))
