@@ -66,9 +66,8 @@ def _should_show_progress(args: CLIArgs) -> bool:
     return sys.stderr.isatty()
 
 
-async def _run_tts(args: CLIArgs) -> None:
-    """Run TTS after parsing arguments from command line."""
-
+def _confirm_terminal_output(args: CLIArgs) -> bool:
+    """Ask before writing audio to a terminal. Return False if canceled."""
     try:
         if sys.stdin.isatty() and sys.stdout.isatty() and not args.write_media:
             print(
@@ -81,7 +80,12 @@ async def _run_tts(args: CLIArgs) -> None:
             input()
     except KeyboardInterrupt:
         print("\nOperation canceled.", file=sys.stderr)
-        return
+        return False
+    return True
+
+
+async def _run_tts(args: CLIArgs) -> None:
+    """Run TTS after parsing arguments from command line."""
 
     communicate = Communicate(
         args.text,
@@ -147,8 +151,8 @@ async def _run_tts(args: CLIArgs) -> None:
             sub_file.close()
 
 
-async def amain() -> None:
-    """Async main function"""
+def main() -> None:
+    """Parse the arguments and run the requested operation."""
     parser = argparse.ArgumentParser(
         description="Text-to-speech using Microsoft Edge's online TTS service."
     )
@@ -189,9 +193,12 @@ async def amain() -> None:
     args = parser.parse_args(namespace=CLIArgs())
 
     if args.list_voices:
-        await _print_voices(proxy=args.proxy)
-        sys.exit(0)
+        asyncio.run(_print_voices(proxy=args.proxy))
+        return
 
+    # Read the text and ask for confirmation before starting the event loop.
+    # Since Python 3.11, asyncio.run() turns the first Ctrl+C into a
+    # cancellation, which has no effect while a blocking read is waiting.
     if args.file is not None:
         if args.file in ("-", "/dev/stdin"):
             # Decode as UTF-8 like --file, not in the locale encoding.
@@ -200,13 +207,8 @@ async def amain() -> None:
             with open(args.file, encoding="utf-8") as file:
                 args.text = file.read()
 
-    if args.text is not None:
-        await _run_tts(args)
-
-
-def main() -> None:
-    """Run the main function using asyncio."""
-    asyncio.run(amain())
+    if args.text is not None and _confirm_terminal_output(args):
+        asyncio.run(_run_tts(args))
 
 
 if __name__ == "__main__":
