@@ -199,13 +199,17 @@ def main() -> None:
     # Read the text and ask for confirmation before starting the event loop.
     # Since Python 3.11, asyncio.run() turns the first Ctrl+C into a
     # cancellation, which has no effect while a blocking read is waiting.
-    if args.file is not None:
-        if args.file in ("-", "/dev/stdin"):
-            # Decode as UTF-8 like --file, not in the locale encoding.
-            args.text = sys.stdin.buffer.read().decode("utf-8")
-        else:
-            with open(args.file, encoding="utf-8") as file:
-                args.text = file.read()
+    try:
+        if args.file is not None:
+            if args.file in ("-", "/dev/stdin"):
+                # Decode as UTF-8 like --file, not in the locale encoding.
+                args.text = sys.stdin.buffer.read().decode("utf-8")
+            else:
+                with open(args.file, encoding="utf-8") as file:
+                    args.text = file.read()
+    except KeyboardInterrupt:
+        print("\nOperation canceled.", file=sys.stderr)
+        return
 
     if args.text is not None and _confirm_terminal_output(args):
         asyncio.run(_run_tts(args))

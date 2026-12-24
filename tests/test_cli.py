@@ -100,7 +100,9 @@ def test_stdin_is_read_as_utf8(source: str) -> None:
         pytest.param(["--file", "-"], id="stdin"),
     ],
 )
-def test_first_ctrl_c_interrupts_blocking_read(argv: list[str]) -> None:
+def test_first_ctrl_c_interrupts_blocking_read(
+    argv: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
     # Since Python 3.11, a blocking read inside asyncio.run() doesn't see the
     # first Ctrl+C.
     def ctrl_c() -> bytes:
@@ -118,9 +120,8 @@ def test_first_ctrl_c_interrupts_blocking_read(argv: list[str]) -> None:
         mock.patch("builtins.input", side_effect=ctrl_c),
         mock.patch("edge_tts.cli._run_tts", run_tts),
     ):
-        if "--file" in argv:
-            with pytest.raises(KeyboardInterrupt):
-                main()
-        else:
-            main()
+        main()
     run_tts.assert_not_called()
+    err = capsys.readouterr().err
+    assert err.endswith("\nOperation canceled.\n")
+    assert "Traceback" not in err
