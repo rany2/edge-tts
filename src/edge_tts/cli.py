@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+import re
 import sys
 from typing import BinaryIO, Optional, TextIO
 
@@ -27,6 +28,7 @@ class CLIArgs(argparse.Namespace):
     write_subtitles: Optional[str]
     proxy: Optional[str]
     no_progress: bool
+    no_voice_check: bool
 
 
 async def _print_voices(*, proxy: Optional[str]) -> None:
@@ -44,6 +46,79 @@ async def _print_voices(*, proxy: Optional[str]) -> None:
         for voice in voices
     ]
     print(tabulate(table, headers))
+
+
+def _short_name_and_locale(voice: str) -> tuple[str, Optional[str]]:
+    """
+    Return the catalog short name and locale for a requested voice.
+
+    Accepts both the short name (``pt-BR-FranciscaNeural``) and the long
+    form TTSConfig also accepts (``Microsoft Server Speech Text to Speech
+    Voice (pt-BR, FranciscaNeural)``). The locale is only used to suggest
+    alternatives, so it is None when it cannot be parsed out.
+    """
+    long_match = re.fullmatch(
+        r"Microsoft Server Speech Text to Speech Voice \(([^,]+), (.+)\)", voice
+    )
+    if long_match is not None:
+        locale, name = long_match.groups()
+        return f"{locale}-{name}", locale
+    locale_match = re.match(r"^([a-z]{2,}(?:-[A-Z][a-z]{3})?-[A-Z]{2,})-", voice)
+    locale = locale_match.group(1) if locale_match is not None else None
+    return voice, locale
+
+
+async def _validate_voice(voice: str, *, proxy: Optional[str]) -> None:
+    """
+    Fail before synthesis if the requested voice is not in the catalog.
+
+    The service does not reject an unknown voice name: it silently renders
+    the audio with a different voice instead (see #559), so a voice that
+    disappears from the catalog changes the output without any error. The
+    library API is left untouched; this preflight is CLI-only.
+
+    If the catalog itself cannot be fetched, warn and continue: a failed
+    fetch does not prove the voice is gone, and synthesis may still work.
+    """
+    try:
+        voices = await list_voices(proxy=proxy)
+    except Exception as error:  # pylint: disable=broad-exception-caught
+        print(
+            f"Warning: could not fetch the voice list to verify "
+            f"'{voice}' ({error}). Continuing without the check; "
+            f"use --no-voice-check to silence this warning.",
+            file=sys.stderr,
+        )
+        return
+
+    short_name, locale = _short_name_and_locale(voice)
+    if any(entry["ShortName"] == short_name for entry in voices):
+        return
+
+    suggestions = sorted(
+        entry["ShortName"] for entry in voices if entry["Locale"] == locale
+    )
+    if not suggestions and locale is not None:
+        language = locale.split("-")[0]
+        suggestions = sorted(
+            entry["ShortName"]
+            for entry in voices
+            if entry["Locale"].split("-")[0] == language
+        )
+    message = (
+        f"Error: voice '{short_name}' is not in the list of available "
+        f"voices. The service would silently use a different voice "
+        f"instead, so no audio was generated."
+    )
+    if suggestions:
+        message += f"\nAvailable voices for {locale}:\n" + "\n".join(
+            f"  {name}" for name in suggestions
+        )
+    message += (
+        "\nRun with --list-voices to see every available voice, or pass "
+        "--no-voice-check to skip this check."
+    )
+    raise SystemExit(message)
 
 
 def _should_show_progress(args: CLIArgs) -> bool:
@@ -179,6 +254,11 @@ async def amain() -> None:
     )
     parser.add_argument("--proxy", help="use a proxy for TTS and voice list.")
     parser.add_argument(
+        "--no-voice-check",
+        help="do not verify that --voice exists before synthesis",
+        action="store_true",
+    )
+    parser.add_argument(
         "--no-progress",
         help="do not show the progress bar on stderr",
         action="store_true",
@@ -191,6 +271,9 @@ async def amain() -> None:
     if args.list_voices:
         await _print_voices(proxy=args.proxy)
         sys.exit(0)
+
+    if not args.no_voice_check:
+        await _validate_voice(args.voice, proxy=args.proxy)
 
     if args.file is not None:
         if args.file in ("-", "/dev/stdin"):
