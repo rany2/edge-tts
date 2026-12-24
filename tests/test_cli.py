@@ -2,13 +2,14 @@
 
 import asyncio
 import io
+import signal
 from collections.abc import AsyncIterator
 from pathlib import Path
 from unittest import mock
 
 import pytest
 
-from edge_tts.cli import CLIArgs, _run_tts, _should_show_progress, amain
+from edge_tts.cli import CLIArgs, _run_tts, _should_show_progress, main
 from edge_tts.typing import TTSChunk
 
 
@@ -88,5 +89,39 @@ def test_stdin_is_read_as_utf8(source: str) -> None:
         mock.patch("sys.stdin", stdin),
         mock.patch("edge_tts.cli._run_tts", run_tts),
     ):
-        asyncio.run(amain())
+        main()
     assert run_tts.call_args.args[0].text == text
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        pytest.param(["--text", "hello"], id="confirmation"),
+        pytest.param(["--file", "-"], id="stdin"),
+    ],
+)
+def test_first_ctrl_c_interrupts_blocking_read(
+    argv: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Since Python 3.11, a blocking read inside asyncio.run() doesn't see the
+    # first Ctrl+C.
+    def ctrl_c() -> bytes:
+        signal.raise_signal(signal.SIGINT)
+        return b"not interrupted"
+
+    stdin = mock.MagicMock()
+    stdin.isatty.return_value = True
+    stdin.buffer.read.side_effect = ctrl_c
+    run_tts = mock.AsyncMock()
+    with (
+        mock.patch("sys.argv", ["edge-tts", *argv]),
+        mock.patch("sys.stdin", stdin),
+        mock.patch("sys.stdout.isatty", return_value=True),
+        mock.patch("builtins.input", side_effect=ctrl_c),
+        mock.patch("edge_tts.cli._run_tts", run_tts),
+    ):
+        main()
+    run_tts.assert_not_called()
+    err = capsys.readouterr().err
+    assert err.endswith("\nOperation canceled.\n")
+    assert "Traceback" not in err
