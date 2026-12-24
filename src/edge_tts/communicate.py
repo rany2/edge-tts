@@ -4,6 +4,7 @@ end-users."""
 import asyncio
 import concurrent.futures
 import json
+import math
 import threading
 from collections.abc import AsyncGenerator, Callable, Generator, Iterator
 from contextlib import AbstractContextManager, contextmanager, nullcontext
@@ -160,6 +161,7 @@ class Communicate:
         if (
             not isinstance(retry_delay, (int, float))
             or isinstance(retry_delay, bool)
+            or not math.isfinite(retry_delay)
             or retry_delay < 0
         ):
             raise TypeError("retry_delay must be a non-negative number")
