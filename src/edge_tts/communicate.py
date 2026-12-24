@@ -371,7 +371,8 @@ class Communicate:
         Streams audio and metadata from the service.
 
         Raises:
-            NoAudioReceived: If no audio is received from the service.
+            NoAudioReceived: If no audio is received from the service, or
+                the text is empty or contains only whitespace.
             ConnectionClosedBeforeAudio: If the service keeps closing the
                 connection before sending audio after max_retries retries.
                 It's a subclass of NoAudioReceived.
@@ -411,6 +412,13 @@ class Communicate:
                         raise
                     await asyncio.sleep(self.retry_delay * 2**retries)
                     retries += 1
+
+        # Splitting drops blank text, so there was no chunk to request.
+        if not self.state["partial_text"]:
+            raise NoAudioReceived(
+                "The text is empty or contains only whitespace, so there is nothing "
+                f"to speak. See {TROUBLESHOOTING_URL}"
+            )
 
     @contextmanager
     def __open_outputs(

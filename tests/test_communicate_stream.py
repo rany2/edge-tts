@@ -185,6 +185,18 @@ def test_finished_without_audio_is_not_retried(serve: Any) -> None:
 
 
 @pytest.mark.parametrize(
+    "text", ["", " \r\n\t", "\x0b"], ids=["empty", "whitespace", "control"]
+)
+def test_blank_text_raises_without_a_request(
+    serve: Callable[[list[SimpleNamespace]], dict[str, int]], text: str
+) -> None:
+    calls = serve(COMPLETE)
+    with pytest.raises(NoAudioReceived, match="text is empty"):
+        run(collect(Communicate(text)))
+    assert calls["connections"] == 0
+
+
+@pytest.mark.parametrize(
     ("text", "responses"),
     [
         pytest.param("word " * 1000, None, id="long text"),
