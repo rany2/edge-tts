@@ -45,6 +45,7 @@ from .protocol import (
 )
 from .text import remove_incompatible_characters, split_text_by_byte_length
 from .typing import CommunicateState, TTSChunk
+from .voices import validate_voice
 
 
 def check_response(
@@ -111,6 +112,7 @@ class Communicate:
         receive_timeout: int = 60,
         max_retries: int = 2,
         retry_delay: float = 1.0,
+        check_voice: bool = False,
     ):
         # Validate TTS settings and store the TTSConfig object.
         self.tts_config = TTSConfig(voice, rate, volume, pitch, boundary)
@@ -165,6 +167,11 @@ class Communicate:
             raise TypeError("retry_delay must be a non-negative number")
         self.max_retries: int = max_retries
         self.retry_delay: float = float(retry_delay)
+
+        # Validate the check_voice parameter.
+        if not isinstance(check_voice, bool):
+            raise TypeError("check_voice must be bool")
+        self.check_voice: bool = check_voice
 
         # Store current state of TTS.
         self.state: CommunicateState = {
@@ -386,6 +393,16 @@ class Communicate:
         if self.state["stream_was_called"]:
             raise RuntimeError("stream can only be called once.")
         self.state["stream_was_called"] = True
+
+        # Check the voice against the service's voice list first, so a voice
+        # that is gone stops the request instead of silently speaking in
+        # another voice.
+        if self.check_voice:
+            await validate_voice(
+                self.tts_config.voice,
+                connector=self.connector,
+                proxy=self.proxy,
+            )
 
         # Stream the audio and metadata from the service.
         for self.state["partial_text"] in self.texts:  # noqa: B020

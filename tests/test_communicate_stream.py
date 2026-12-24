@@ -18,6 +18,7 @@ from edge_tts.exceptions import (
     IncompleteAudio,
     NoAudioReceived,
     UnexpectedResponse,
+    UnknownVoice,
 )
 
 
@@ -136,6 +137,54 @@ def test_complete_response(serve: Any) -> None:
     calls = serve(COMPLETE)
     assert run(collect(Communicate("hi"))) == b"MP3DATA"
     assert calls["connections"] == 1
+
+
+def test_voice_is_not_validated_by_default(
+    serve: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    serve(COMPLETE)
+
+    async def fail(voice: str, **kwargs: Any) -> None:
+        raise AssertionError("validate_voice must be off by default")
+
+    monkeypatch.setattr("edge_tts.communicate.validate_voice", fail)
+    assert run(collect(Communicate("hi", "en-US-GoneNeural"))) == b"MP3DATA"
+
+
+def test_check_voice_validates_before_connecting(
+    serve: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = serve(COMPLETE)
+    validated: list[dict[str, Any]] = []
+
+    async def fake_validate(voice: str, **kwargs: Any) -> None:
+        validated.append({"voice": voice, **kwargs})
+
+    monkeypatch.setattr("edge_tts.communicate.validate_voice", fake_validate)
+    comm = Communicate("hi", "en-US-GuyNeural", check_voice=True)
+    assert run(collect(comm)) == b"MP3DATA"
+    assert calls["connections"] == 1
+    assert validated == [
+        {
+            "voice": "Microsoft Server Speech Text to Speech Voice (en-US, GuyNeural)",
+            "connector": None,
+            "proxy": None,
+        }
+    ]
+
+
+def test_check_voice_unknown_voice_stops_before_connecting(
+    serve: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = serve(COMPLETE)
+
+    async def fake_validate(voice: str, **kwargs: Any) -> None:
+        raise UnknownVoice("not in the voice list", voice="en-US-GoneNeural")
+
+    monkeypatch.setattr("edge_tts.communicate.validate_voice", fake_validate)
+    with pytest.raises(UnknownVoice):
+        run(collect(Communicate("hi", "en-US-GoneNeural", check_voice=True)))
+    assert calls["connections"] == 0
 
 
 def test_early_close_is_retried(serve: Any) -> None:

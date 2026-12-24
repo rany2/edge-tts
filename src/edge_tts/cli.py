@@ -27,6 +27,7 @@ class CLIArgs(argparse.Namespace):
     write_subtitles: Optional[str]
     proxy: Optional[str]
     no_progress: bool
+    check_voice: bool
 
 
 async def _print_voices(*, proxy: Optional[str]) -> None:
@@ -90,6 +91,7 @@ async def _run_tts(args: CLIArgs) -> None:
         volume=args.volume,
         pitch=args.pitch,
         proxy=args.proxy,
+        check_voice=args.check_voice,
     )
     submaker = SubMaker()
     progress = ProgressBar(args.text) if _should_show_progress(args) else None
@@ -181,6 +183,12 @@ async def amain() -> None:
     parser.add_argument(
         "--no-progress",
         help="do not show the progress bar on stderr",
+        action="store_true",
+    )
+    parser.add_argument(
+        "--check-voice",
+        help="fail if the voice is not in the service's voice list, instead of "
+        "letting the service use a different voice",
         action="store_true",
     )
     parser.add_argument(

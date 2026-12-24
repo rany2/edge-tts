@@ -220,6 +220,8 @@ class TestCommunicateInit:
             ({"text": "x", "max_retries": True}, TypeError),
             ({"text": "x", "retry_delay": -1}, TypeError),
             ({"text": "x", "retry_delay": "1"}, TypeError),
+            ({"text": "x", "check_voice": "yes"}, TypeError),
+            ({"text": "x", "check_voice": 1}, TypeError),
             ({"text": "x", "rate": "fast"}, ValueError),
             ({"text": "x", "boundary": "word"}, ValueError),
             ({"text": "x", "boundary": 1}, TypeError),
