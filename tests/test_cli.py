@@ -23,6 +23,7 @@ def _make_args(**overrides: object) -> CLIArgs:
     args.write_media = None
     args.write_subtitles = None
     args.no_progress = True
+    args.check_voice = False
     for key, value in overrides.items():
         setattr(args, key, value)
     return args
@@ -74,6 +75,28 @@ def test_audio_only_keeps_progress_without_collecting_subtitles(tmp_path: Path) 
     progress.return_value.advance.assert_called_once_with("hello")
     progress.return_value.set_audio_timeline.assert_called_once_with(1000)
     feed.assert_not_called()
+
+
+def test_check_voice_is_passed_to_communicate() -> None:
+    async def stream() -> AsyncIterator[TTSChunk]:
+        empty: list[TTSChunk] = []
+        for chunk in empty:
+            yield chunk
+
+    with mock.patch("edge_tts.cli.Communicate") as communicate:
+        communicate.return_value.stream.return_value = stream()
+        asyncio.run(_run_tts(_make_args(check_voice=True)))
+    assert communicate.call_args.kwargs["check_voice"] is True
+
+
+def test_check_voice_flag_parsed() -> None:
+    run_tts = mock.AsyncMock()
+    with (
+        mock.patch("sys.argv", ["edge-tts", "--check-voice", "-t", "hello"]),
+        mock.patch("edge_tts.cli._run_tts", run_tts),
+    ):
+        asyncio.run(amain())
+    assert run_tts.call_args.args[0].check_voice is True
 
 
 @pytest.mark.parametrize("source", ["-", "/dev/stdin"])

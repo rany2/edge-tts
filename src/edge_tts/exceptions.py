@@ -70,6 +70,26 @@ class IncompleteAudio(EdgeTTSException):
         self.received = received
 
 
+class UnknownVoice(EdgeTTSException):
+    """Raised when a voice is not in the service's voice list.
+
+    Attributes:
+        voice: The requested voice as a short name.
+        suggestions: Short names of voices with similar names, if any.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        voice: str = "",
+        suggestions: tuple[str, ...] = (),
+    ) -> None:
+        super().__init__(message)
+        self.voice = voice
+        self.suggestions = suggestions
+
+
 class WebSocketError(EdgeTTSException):
     """Raised when a WebSocket error occurs."""
 

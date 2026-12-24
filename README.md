@@ -23,6 +23,8 @@ List the available voices with `--list-voices`, and pick one with `--voice`:
 
     $ edge-tts --voice ar-EG-SalmaNeural --text "مرحبا كيف حالك؟" --write-media hello.mp3
 
+Voices come and go on the service. If you ask for a voice it no longer lists, the service can answer in a different voice without any error. Add `--check-voice` to stop with an `UnknownVoice` error instead.
+
 Adjust the speech with `--rate`, `--volume` and `--pitch`. Write negative values with `=`, so they aren't read as options:
 
     $ edge-tts --rate=-50% --pitch=-5Hz --text "Hello, world!" --write-media hello.mp3

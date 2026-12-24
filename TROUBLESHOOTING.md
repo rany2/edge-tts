@@ -34,6 +34,23 @@ The service completed the request normally but had nothing to say. Retrying won'
 * **The text.** The voice can't pronounce something in it, such as rare characters or a script the voice doesn't support. For example, the Cantonese voices return no audio for 摳 and 攢 ([#473](https://github.com/rany2/edge-tts/issues/473)). Narrow it down to the failing word.
 * **The voice.** A voice listed by `edge-tts --list-voices` isn't guaranteed to work. If one voice always fails and another always works for the same text, the voice is the problem.
 
+## The audio is in a different voice than the one requested
+
+The service's voice list changes over time, and a voice can disappear from it. When the requested voice is not in the list, the service can answer in another voice without any error ([#559](https://github.com/rany2/edge-tts/issues/559)). `Communicate` cannot tell which voice the audio uses.
+
+To catch this, check the voice before synthesizing. Pass `check_voice=True` to `Communicate`, use `--check-voice` in the command line, or call `validate_voice()` yourself. They raise `edge_tts.exceptions.UnknownVoice` when the voice is not in the current list. The exception lists the closest voice names in `suggestions`:
+
+```python
+import edge_tts
+from edge_tts.exceptions import UnknownVoice
+
+voice = "pt-BR-ThalitaMultilingualNeural"
+try:
+    edge_tts.Communicate("Olá!", voice, check_voice=True).save_sync("out.mp3")
+except UnknownVoice as exc:
+    print(exc, exc.suggestions)
+```
+
 ## `IncompleteAudio`: the audio was cut off
 
 ```
