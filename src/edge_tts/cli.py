@@ -70,7 +70,12 @@ def _should_show_progress(args: CLIArgs) -> bool:
 def _confirm_terminal_output(args: CLIArgs) -> bool:
     """Ask before writing audio to a terminal. Return False if canceled."""
     try:
-        if sys.stdin.isatty() and sys.stdout.isatty() and not args.write_media:
+        # "-" writes to stdout too (see _run_tts), so it needs the same warning.
+        if (
+            sys.stdin.isatty()
+            and sys.stdout.isatty()
+            and args.write_media in (None, "-")
+        ):
             print(
                 "Warning: TTS output will be written to the terminal. "
                 "Use --write-media to write to a file.\n"
