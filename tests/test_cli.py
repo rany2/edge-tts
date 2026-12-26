@@ -5,11 +5,18 @@ import io
 import signal
 from collections.abc import AsyncIterator
 from pathlib import Path
+from typing import Optional
 from unittest import mock
 
 import pytest
 
-from edge_tts.cli import CLIArgs, _run_tts, _should_show_progress, main
+from edge_tts.cli import (
+    CLIArgs,
+    _confirm_terminal_output,
+    _run_tts,
+    _should_show_progress,
+    main,
+)
 from edge_tts.progress import ProgressBar
 from edge_tts.typing import TTSChunk
 
@@ -28,6 +35,37 @@ def _make_args(**overrides: object) -> CLIArgs:
     for key, value in overrides.items():
         setattr(args, key, value)
     return args
+
+
+class TestConfirmTerminalOutput:
+    @pytest.mark.parametrize("write_media", [None, "-"])
+    def test_warns_before_writing_audio_to_terminal(
+        self, write_media: Optional[str], capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        # "--write-media -" writes to stdout just like omitting the option,
+        # so it must not bypass the binary-output-to-terminal warning.
+        args = _make_args(write_media=write_media)
+        with (
+            mock.patch("sys.stdin.isatty", return_value=True),
+            mock.patch("sys.stdout.isatty", return_value=True),
+            mock.patch("builtins.input", return_value="") as confirm,
+        ):
+            assert _confirm_terminal_output(args) is True
+        confirm.assert_called_once_with()
+        assert "written to the terminal" in capsys.readouterr().err
+
+    def test_no_warning_when_writing_to_a_file(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        args = _make_args(write_media="hello.mp3")
+        with (
+            mock.patch("sys.stdin.isatty", return_value=True),
+            mock.patch("sys.stdout.isatty", return_value=True),
+            mock.patch("builtins.input") as confirm,
+        ):
+            assert _confirm_terminal_output(args) is True
+        confirm.assert_not_called()
+        assert capsys.readouterr().err == ""
 
 
 class TestShouldShowProgress:
