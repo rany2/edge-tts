@@ -162,6 +162,32 @@ class TestSplitTextByByteLength:
         chunks = list(split_text_by_byte_length(text, 24))
         assert [chunk.decode("utf-8") for chunk in chunks] == expected
 
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            pytest.param(
+                "The first\nparagraph.\n\nThe second\nparagraph.",
+                ["The first\nparagraph.", "The second\nparagraph."],
+                id="paragraph",
+            ),
+            pytest.param(
+                'He asked, "Is it 3.5?" She said no, e.g. two.',
+                ['He asked, "Is it 3.5?"', "She said no, e.g. two."],
+                id="sentence",
+            ),
+            pytest.param(
+                "我用电脑写程序。你用 Python 吗",
+                ["我用电脑写程序。", "你用 Python 吗"],
+                id="cjk-with-spaces",
+            ),
+        ],
+    )
+    def test_prefers_paragraph_and_sentence_ends(
+        self, text: str, expected: list[str]
+    ) -> None:
+        chunks = list(split_text_by_byte_length(text, 40))
+        assert [chunk.decode("utf-8") for chunk in chunks] == expected
+
     def test_never_splits_multibyte_character(self) -> None:
         text = "ééééé"  # 2 bytes each
         chunks = list(split_text_by_byte_length(text, 3))
