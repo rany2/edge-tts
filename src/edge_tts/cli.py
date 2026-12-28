@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+import codecs
 import sys
 from typing import BinaryIO, Optional, TextIO
 
@@ -45,6 +46,21 @@ async def _print_voices(*, proxy: Optional[str]) -> None:
         for voice in voices
     ]
     print(tabulate(table, headers))
+
+
+def _text_encoding(head: bytes) -> str:
+    """Return the encoding of input text from its first bytes.
+
+    Text is UTF-8 unless it starts with a UTF-16 or UTF-32 byte order mark.
+    Windows PowerShell's `>` and Notepad's "UTF-16" options write UTF-16
+    with one. A UTF-8 byte order mark is skipped.
+    """
+    # The UTF-32 LE mark starts with the UTF-16 LE one, so it goes first.
+    if head.startswith((codecs.BOM_UTF32_LE, codecs.BOM_UTF32_BE)):
+        return "utf-32"
+    if head.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        return "utf-16"
+    return "utf-8-sig"
 
 
 def _should_show_progress(args: CLIArgs) -> bool:
@@ -215,9 +231,12 @@ def main() -> None:
         if args.file is not None:
             if args.file in ("-", "/dev/stdin"):
                 # Decode as UTF-8 like --file, not in the locale encoding.
-                args.text = sys.stdin.buffer.read().decode("utf-8")
+                data = sys.stdin.buffer.read()
+                args.text = data.decode(_text_encoding(data))
             else:
-                with open(args.file, encoding="utf-8") as file:
+                with open(args.file, "rb") as binary_file:
+                    encoding = _text_encoding(binary_file.read(4))
+                with open(args.file, encoding=encoding) as file:
                     args.text = file.read()
     except KeyboardInterrupt:
         print("\nOperation canceled.", file=sys.stderr)
