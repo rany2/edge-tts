@@ -63,6 +63,19 @@ def _text_encoding(head: bytes) -> str:
     return "utf-8-sig"
 
 
+def _read_text(path: str) -> str:
+    """Read the input once, including paths to pipes from shell process substitution."""
+    if path in ("-", "/dev/stdin"):
+        # Decode like --file, not in the locale encoding.
+        data = sys.stdin.buffer.read()
+        return data.decode(_text_encoding(data))
+
+    with open(path, "rb") as file:
+        data = file.read()
+    # Preserve universal newlines from opening the file in text mode.
+    return data.decode(_text_encoding(data)).replace("\r\n", "\n").replace("\r", "\n")
+
+
 def _should_show_progress(args: CLIArgs) -> bool:
     """
     Decides whether to draw a progress bar for this run.
@@ -229,15 +242,7 @@ def main() -> None:
     # cancellation, which has no effect while a blocking read is waiting.
     try:
         if args.file is not None:
-            if args.file in ("-", "/dev/stdin"):
-                # Decode as UTF-8 like --file, not in the locale encoding.
-                data = sys.stdin.buffer.read()
-                args.text = data.decode(_text_encoding(data))
-            else:
-                with open(args.file, "rb") as binary_file:
-                    encoding = _text_encoding(binary_file.read(4))
-                with open(args.file, encoding=encoding) as file:
-                    args.text = file.read()
+            args.text = _read_text(args.file)
     except KeyboardInterrupt:
         print("\nOperation canceled.", file=sys.stderr)
         return
