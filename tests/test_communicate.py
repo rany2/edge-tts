@@ -1,5 +1,7 @@
 """Tests for the pure helpers and offline behaviour of edge_tts.communicate."""
 
+import time
+from unittest import mock
 from xml.sax.saxutils import escape
 
 import pytest
@@ -7,6 +9,7 @@ import pytest
 from edge_tts.communicate import Communicate
 from edge_tts.config import TTSConfig
 from edge_tts.protocol import (
+    date_to_string,
     get_headers_and_data,
     mkssml,
     parse_binary_message,
@@ -101,6 +104,20 @@ class TestRemoveIncompatibleCharacters:
     def test_keeps_tab_newline_and_carriage_return(self) -> None:
         assert remove_incompatible_characters("a\tb\nc\rd") == "a\tb\nc\rd"
 
+    def test_cleans_c0_controls_without_changing_other_unicode(self) -> None:
+        controls = "".join(chr(code) for code in range(32))
+        allowed = "é 中文 🎵\x7f\x85"
+        expected = " " * 9 + "\t\n  \r" + " " * 18
+        assert remove_incompatible_characters(controls + allowed) == expected + allowed
+
+    @pytest.mark.parametrize("char", ["\ud800", "\udfff", "\ufffe", "\uffff"])
+    def test_replaces_other_characters_xml_does_not_allow(self, char: str) -> None:
+        # Half of a cut-off emoji is a lone surrogate, and PDF text extraction
+        # can give U+FFFE. The characters next to these ranges must stay.
+        text = f"\ud7ff{char}\ue000\ufffd\U00010000"
+        assert remove_incompatible_characters(text) == "\ud7ff \ue000\ufffd\U00010000"
+        assert list(Communicate(f"a{char}b").texts) == [b"a b"]
+
     def test_accepts_bytes(self) -> None:
         assert remove_incompatible_characters("é\v".encode()) == "é "
 
@@ -129,6 +146,29 @@ class TestSplitTextByByteLength:
         # Regression test for #506.
         chunks = list(split_text_by_byte_length("abcdefghij", 4))
         assert chunks == [b"abcd", b"efgh", b"ij"]
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            pytest.param(
+                "今天，天气好。我们去公园",
+                ["今天，天气好。", "我们去公园"],
+                id="sentence",
+            ),
+            pytest.param(
+                "今天天气，我们去公园", ["今天天气，", "我们去公园"], id="pause"
+            ),
+            pytest.param(
+                "「面白い！」と彼は言った", ["「面白い！」", "と彼は言った"], id="quote"
+            ),
+            pytest.param(
+                "你好。 我们去公园散步", ["你好。", "我们去公园散步"], id="space"
+            ),
+        ],
+    )
+    def test_splits_after_cjk_punctuation(self, text: str, expected: list[str]) -> None:
+        chunks = list(split_text_by_byte_length(text, 24))
+        assert [chunk.decode("utf-8") for chunk in chunks] == expected
 
     def test_never_splits_multibyte_character(self) -> None:
         text = "ééééé"  # 2 bytes each
@@ -200,6 +240,26 @@ class TestSsml:
         )
 
 
+class TestDateToString:
+    def test_formats_english_utc_string(self) -> None:
+        sample = time.struct_time((2026, 12, 6, 1, 2, 3, 6, 340, 0))
+        with mock.patch("edge_tts.protocol.time.gmtime", return_value=sample):
+            assert date_to_string() == (
+                "Sun Dec 06 2026 01:02:03 GMT+0000 (Coordinated Universal Time)"
+            )
+
+    def test_does_not_call_strftime(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        def boom(*args: object, **kwargs: object) -> str:
+            raise AssertionError("date_to_string must not call strftime")
+
+        sample = time.struct_time((2026, 12, 6, 1, 2, 3, 6, 340, 0))
+        monkeypatch.setattr(time, "strftime", boom)
+        with mock.patch("edge_tts.protocol.time.gmtime", return_value=sample):
+            assert date_to_string() == (
+                "Sun Dec 06 2026 01:02:03 GMT+0000 (Coordinated Universal Time)"
+            )
+
+
 class TestCommunicateInit:
     def test_text_is_cleaned_and_escaped(self) -> None:
         assert list(Communicate("a < b\v& c").texts) == [b"a &lt; b &amp; c"]
@@ -219,6 +279,9 @@ class TestCommunicateInit:
             ({"text": "x", "max_retries": 1.5}, TypeError),
             ({"text": "x", "max_retries": True}, TypeError),
             ({"text": "x", "retry_delay": -1}, TypeError),
+            ({"text": "x", "retry_delay": float("nan")}, TypeError),
+            ({"text": "x", "retry_delay": float("inf")}, TypeError),
+            ({"text": "x", "retry_delay": float("-inf")}, TypeError),
             ({"text": "x", "retry_delay": "1"}, TypeError),
             ({"text": "x", "rate": "fast"}, ValueError),
             ({"text": "x", "boundary": "word"}, ValueError),

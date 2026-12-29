@@ -76,6 +76,8 @@ ignore = [
     "PLR2004",  # magic values in comparisons; too noisy for protocol code
     "SIM115",   # files are opened and closed across try/finally on purpose
 ]
+# Chinese and Japanese punctuation, which RUF001 would mistake for ASCII.
+allowed-confusables = ["，", "！", "？", "：", "；", "）", "’"]
 
 [tool.ruff.lint.pylint]
 max-args = 10

@@ -4,6 +4,7 @@ import argparse
 import os
 import subprocess
 import sys
+import sysconfig
 import tempfile
 from shutil import which
 from typing import Optional
@@ -27,20 +28,29 @@ def _parse_args() -> tuple[bool, list[str]]:
     return use_mpv, tts_args
 
 
-def _check_deps(use_mpv: bool) -> None:
-    depcheck_failed = False
-    deps = ["edge-tts"]
-    if use_mpv:
-        deps.append("mpv")
+def _find_edge_tts() -> Optional[str]:
+    # Prefer the edge-tts installed alongside this package: its directory is
+    # not on PATH when edge-playback is run from a virtual environment that
+    # is not activated, and PATH may lead to a different version.
+    return which("edge-tts", path=sysconfig.get_path("scripts")) or which("edge-tts")
 
-    for dep in deps:
-        if not which(dep):
-            pr_err(f"{dep} is not installed.")
-            depcheck_failed = True
 
-    if depcheck_failed:
+def _check_deps(use_mpv: bool) -> str:
+    """Return the path of edge-tts, or exit if a dependency is missing."""
+    edge_tts = _find_edge_tts()
+    missing = []
+    if edge_tts is None:
+        missing.append("edge-tts")
+    if use_mpv and not which("mpv"):
+        missing.append("mpv")
+
+    for dep in missing:
+        pr_err(f"{dep} is not installed.")
+    if edge_tts is None or missing:
         pr_err("Please install the missing dependencies.")
         sys.exit(1)
+
+    return edge_tts
 
 
 def _create_temp_files(
@@ -66,9 +76,9 @@ def _create_temp_files(
 
 
 def _run_edge_tts(
-    mp3_fname: str, srt_fname: Optional[str], tts_args: list[str]
+    edge_tts: str, mp3_fname: str, srt_fname: Optional[str], tts_args: list[str]
 ) -> None:
-    edge_tts_cmd = ["edge-tts", f"--write-media={mp3_fname}"]
+    edge_tts_cmd = [edge_tts, f"--write-media={mp3_fname}"]
     if srt_fname:
         edge_tts_cmd.append(f"--write-subtitles={srt_fname}")
     edge_tts_cmd = edge_tts_cmd + tts_args
@@ -98,6 +108,8 @@ def _play_media(use_mpv: bool, mp3_fname: str, srt_fname: Optional[str]) -> None
     mpv_cmd.append(mp3_fname)
     with subprocess.Popen(mpv_cmd) as process:
         process.communicate()
+    if process.returncode != 0:
+        sys.exit(1)
 
 
 def _cleanup(mp3_fname: Optional[str], srt_fname: Optional[str], keep: bool) -> None:
@@ -116,7 +128,7 @@ def _cleanup(mp3_fname: Optional[str], srt_fname: Optional[str], keep: bool) -> 
 
 def _main() -> None:
     use_mpv, tts_args = _parse_args()
-    _check_deps(use_mpv)
+    edge_tts = _check_deps(use_mpv)
 
     debug = os.environ.get("EDGE_PLAYBACK_DEBUG") is not None
     keep = os.environ.get("EDGE_PLAYBACK_KEEP_TEMP") is not None
@@ -125,8 +137,10 @@ def _main() -> None:
 
     try:
         mp3_fname, srt_fname = _create_temp_files(use_mpv, mp3_fname, srt_fname, debug)
-        _run_edge_tts(mp3_fname, srt_fname, tts_args)
-        _play_media(use_mpv, mp3_fname, srt_fname)
+        _run_edge_tts(edge_tts, mp3_fname, srt_fname, tts_args)
+        # Nothing to play, e.g. for --version or an empty text.
+        if os.path.exists(mp3_fname) and os.path.getsize(mp3_fname) > 0:
+            _play_media(use_mpv, mp3_fname, srt_fname)
     finally:
         _cleanup(mp3_fname, srt_fname, keep)
 

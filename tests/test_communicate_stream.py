@@ -185,6 +185,18 @@ def test_finished_without_audio_is_not_retried(serve: Any) -> None:
 
 
 @pytest.mark.parametrize(
+    "text", ["", " \r\n\t", "\x0b"], ids=["empty", "whitespace", "control"]
+)
+def test_blank_text_raises_without_a_request(
+    serve: Callable[[list[SimpleNamespace]], dict[str, int]], text: str
+) -> None:
+    calls = serve(COMPLETE)
+    with pytest.raises(NoAudioReceived, match="text is empty"):
+        run(collect(Communicate(text)))
+    assert calls["connections"] == 0
+
+
+@pytest.mark.parametrize(
     ("text", "responses"),
     [
         pytest.param("word " * 1000, None, id="long text"),
@@ -264,6 +276,35 @@ def test_stream_sync_stops_when_consumer_breaks(
     assert time.monotonic() - start < 5
     # The break may land before or during the second request, never after it.
     assert requests in (["started"], ["started", "started", "cancelled"])
+
+
+def test_stream_closes_connection_when_consumer_breaks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Closing stream() early must close the open request right away, not
+    leave it for the garbage collector (which may run after the loop ends
+    and print "Unclosed client session")."""
+    events: list[str] = []
+
+    async def fake_stream(self: Communicate) -> Any:
+        try:
+            yield {"type": "audio", "data": b"MP3DATA"}
+            yield {"type": "audio", "data": b"MP3DATA"}
+        finally:
+            await asyncio.sleep(0)  # stands in for closing the WebSocket
+            events.append("closed")
+
+    monkeypatch.setattr(Communicate, "_Communicate__stream", fake_stream)
+
+    async def scenario() -> None:
+        chunks = Communicate("hello").stream()
+        async for _ in chunks:
+            break
+        await chunks.aclose()
+        events.append("after aclose")
+
+    run(scenario())
+    assert events == ["closed", "after aclose"]
 
 
 def test_stream_sync_inside_running_event_loop(

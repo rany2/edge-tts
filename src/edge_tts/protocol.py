@@ -103,6 +103,25 @@ def mkssml(tc: TTSConfig, escaped_text: Union[str, bytes]) -> str:
     )
 
 
+# Fixed English names: time.strftime's %a and %b follow LC_TIME, but the
+# X-Timestamp header must stay in the exact ASCII format Edge expects.
+_DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+_MONTHS = (
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec",
+)
+
+
 def date_to_string() -> str:
     """
     Return Javascript-style date string.
@@ -110,12 +129,14 @@ def date_to_string() -> str:
     Returns:
         str: Javascript-style date string.
     """
-    # %Z is not what we want, but it's the only way to get the timezone
-    # without having to use a library. We'll just use UTC and hope for the best.
-    # For example, right now %Z would return EEST when we need it to return
-    # Eastern European Summer Time.
-    return time.strftime(
-        "%a %b %d %Y %H:%M:%S GMT+0000 (Coordinated Universal Time)", time.gmtime()
+    # Always UTC; the trailing zone label is fixed text rather than %Z, which
+    # would give an abbreviation (EEST) instead of the full zone name.
+    now = time.gmtime()
+    return (
+        f"{_DAYS[now.tm_wday]} {_MONTHS[now.tm_mon - 1]} "
+        f"{now.tm_mday:02d} {now.tm_year:04d} "
+        f"{now.tm_hour:02d}:{now.tm_min:02d}:{now.tm_sec:02d} "
+        "GMT+0000 (Coordinated Universal Time)"
     )
 
 

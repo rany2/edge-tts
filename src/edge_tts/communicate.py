@@ -4,6 +4,7 @@ end-users."""
 import asyncio
 import concurrent.futures
 import json
+import math
 import threading
 from collections.abc import AsyncGenerator, Callable, Generator, Iterator
 from contextlib import AbstractContextManager, contextmanager, nullcontext
@@ -160,6 +161,7 @@ class Communicate:
         if (
             not isinstance(retry_delay, (int, float))
             or isinstance(retry_delay, bool)
+            or not math.isfinite(retry_delay)
             or retry_delay < 0
         ):
             raise TypeError("retry_delay must be a non-negative number")
@@ -371,7 +373,8 @@ class Communicate:
         Streams audio and metadata from the service.
 
         Raises:
-            NoAudioReceived: If no audio is received from the service.
+            NoAudioReceived: If no audio is received from the service, or
+                the text is empty or contains only whitespace.
             ConnectionClosedBeforeAudio: If the service keeps closing the
                 connection before sending audio after max_retries retries.
                 It's a subclass of NoAudioReceived.
@@ -394,8 +397,9 @@ class Communicate:
             while True:
                 self.state["chunk_audio_bytes"] = 0
                 yielded = False
+                responses = self.__stream()
                 try:
-                    async for message in self.__stream():
+                    async for message in responses:
                         yielded = True
                         yield message
                     break
@@ -411,6 +415,17 @@ class Communicate:
                         raise
                     await asyncio.sleep(self.retry_delay * 2**retries)
                     retries += 1
+                finally:
+                    # If the caller stops early, close the connection now
+                    # rather than whenever the inner generator is collected.
+                    await responses.aclose()
+
+        # Splitting drops blank text, so there was no chunk to request.
+        if not self.state["partial_text"]:
+            raise NoAudioReceived(
+                "The text is empty or contains only whitespace, so there is nothing "
+                f"to speak. See {TROUBLESHOOTING_URL}"
+            )
 
     @contextmanager
     def __open_outputs(

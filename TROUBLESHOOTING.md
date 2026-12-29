@@ -2,7 +2,7 @@
 
 ## `NoAudioReceived`: no audio came back
 
-`edge_tts.exceptions.NoAudioReceived` means a request to the service ended without any audio. There are two different ways this happens, and the error message tells you which one you hit. Both are also available on the exception as `close_code` and `received` (the message types the service sent before the failure, such as `('response', 'turn.start')`).
+`edge_tts.exceptions.NoAudioReceived` means a request to the service ended without any audio, or there was nothing to request. There are three different ways this happens, and the error message tells you which one you hit. If a request was made, the details are also available on the exception as `close_code` and `received` (the message types the service sent before the failure, such as `('response', 'turn.start')`).
 
 ### The service closed the connection before sending audio
 
@@ -33,6 +33,14 @@ The service completed the request normally but had nothing to say. Retrying won'
 
 * **The text.** The voice can't pronounce something in it, such as rare characters or a script the voice doesn't support. For example, the Cantonese voices return no audio for 摳 and 攢 ([#473](https://github.com/rany2/edge-tts/issues/473)). Narrow it down to the failing word.
 * **The voice.** A voice listed by `edge-tts --list-voices` isn't guaranteed to work. If one voice always fails and another always works for the same text, the voice is the problem.
+
+### The text is blank
+
+```
+NoAudioReceived: The text is empty or contains only whitespace, so there is nothing to speak. ...
+```
+
+No request was made, because there was nothing to send. Control characters that the service doesn't support count as whitespace. Retrying won't help; skip blank text before calling `edge-tts`. Earlier versions finished without any error and wrote an empty file ([#487](https://github.com/rany2/edge-tts/issues/487)).
 
 ## `IncompleteAudio`: the audio was cut off
 
