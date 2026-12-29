@@ -80,6 +80,41 @@ def _find_last_cjk_punctuation(text: bytes) -> int:
     return -1
 
 
+# Every chunk is a separate request, so a split inside a sentence is heard as a
+# pause and cuts its subtitle in two. The best places to split come first: blank
+# lines, newlines (they may only wrap a line), then ends of sentences. A mark that
+# needs a space after it ("3.5") only ends a sentence if no lowercase letter
+# follows ("e.g. this").
+_NATURAL_BREAK_PATTERNS = tuple(
+    re.compile(pattern.encode())
+    for pattern in (
+        r"\n[ \t\r]*\n",
+        r"\n",
+        r"(?:[.!?]|…|؟|۔|।)(?:[\"')\]]|”|’|»)*(?=\s+[^\sa-z])"
+        r"|(?:。|！|？)(?:」|』|”|’|）|】|》)*",
+    )
+)
+
+
+def _find_last_natural_break(text: bytes) -> int:
+    """
+    Finds the index just after the last natural break in the second half of the
+    text. Ignoring the first half keeps the number of requests down.
+
+    Args:
+        text (bytes): The UTF-8 encoded text to search within.
+
+    Returns:
+        int: The index after the last break of the best kind found, or -1 if
+             there is none.
+    """
+    for pattern in _NATURAL_BREAK_PATTERNS:
+        ends = [match.end() for match in pattern.finditer(text, len(text) // 2)]
+        if ends:
+            return ends[-1]
+    return -1
+
+
 def _find_safe_utf8_split_point(text_segment: bytes) -> int:
     """
     Finds the rightmost possible byte index such that the
@@ -144,8 +179,8 @@ def split_text_by_byte_length(
     """
     Splits text into chunks, each not exceeding a maximum byte length.
 
-    This function prioritizes splitting at natural boundaries (newlines, spaces,
-    then CJK punctuation) while ensuring that:
+    This function prioritizes splitting at natural boundaries (blank lines,
+    newlines, ends of sentences, spaces, then CJK punctuation) while ensuring that:
     1. No chunk exceeds `byte_length` bytes.
     2. Chunks do not end with an incomplete UTF-8 multi-byte character.
     3. Chunks do not split XML entities (like `&amp;`) in the middle.
@@ -178,8 +213,12 @@ def split_text_by_byte_length(
     start = 0
     while len(text) - start > byte_length:
         window = text[start : start + byte_length]
-        # Find the initial split point based on whitespace or UTF-8 boundary
-        split_at = _find_last_newline_or_space_within_limit(window, byte_length)
+        # Find the initial split point based on natural breaks, whitespace or
+        # UTF-8 boundary
+        split_at = _find_last_natural_break(window)
+
+        if split_at < 0:
+            split_at = _find_last_newline_or_space_within_limit(window, byte_length)
 
         if split_at < 0:
             split_at = _find_last_cjk_punctuation(window)
