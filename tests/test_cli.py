@@ -132,6 +132,31 @@ def test_stdin_is_read_as_utf8(source: str) -> None:
     assert run_tts.call_args.args[0].text == text
 
 
+@pytest.mark.parametrize("encoding", ["utf-8-sig", "utf-16", "utf-16-be", "utf-32"])
+@pytest.mark.parametrize("source", ["file", "stdin"])
+def test_byte_order_mark_selects_the_encoding(
+    tmp_path: Path, source: str, encoding: str
+) -> None:
+    # Windows PowerShell's `>` writes UTF-16 with a byte order mark, and
+    # Notepad can write UTF-8 with one. The mark is not part of the text.
+    text = "Olá, coração e ação"
+    data = text.encode(encoding)
+    if encoding == "utf-16-be":
+        data = b"\xfe\xff" + data
+    path = tmp_path / "text.txt"
+    path.write_bytes(data)
+    stdin = io.TextIOWrapper(io.BytesIO(data), encoding="cp1252")
+    run_tts = mock.AsyncMock()
+    argv = ["edge-tts", "-f", str(path) if source == "file" else "-"]
+    with (
+        mock.patch("sys.argv", argv),
+        mock.patch("sys.stdin", stdin),
+        mock.patch("edge_tts.cli._run_tts", run_tts),
+    ):
+        main()
+    assert run_tts.call_args.args[0].text == text
+
+
 @pytest.mark.parametrize(
     "argv",
     [
