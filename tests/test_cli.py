@@ -2,6 +2,7 @@
 
 import asyncio
 import io
+import os
 import signal
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -155,6 +156,23 @@ def test_byte_order_mark_selects_the_encoding(
     ):
         main()
     assert run_tts.call_args.args[0].text == text
+
+
+def test_file_can_be_a_pipe() -> None:
+    # Process substitution (e.g. -f <(cat text.txt)) gives the CLI a path
+    # whose contents cannot be read again after checking the byte order mark.
+    read_fd, write_fd = os.pipe()
+    with os.fdopen(read_fd, "rb") as pipe:
+        with os.fdopen(write_fd, "wb") as writer:
+            writer.write("Olá\r\n世界\r".encode("utf-16"))
+        run_tts = mock.AsyncMock()
+        with (
+            mock.patch("sys.argv", ["edge-tts", "-f", "pipe"]),
+            mock.patch("builtins.open", return_value=pipe),
+            mock.patch("edge_tts.cli._run_tts", run_tts),
+        ):
+            main()
+    assert run_tts.call_args.args[0].text == "Olá\n世界\n"
 
 
 @pytest.mark.parametrize(
