@@ -33,6 +33,9 @@ def fixture_dirs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path,
         "edge_playback.__main__.sysconfig.get_path", lambda _name: str(scripts)
     )
     monkeypatch.setenv("PATH", str(on_path))
+    if sys.platform == "win32":
+        # shutil.which uses the extension's spelling from PATHEXT.
+        monkeypatch.setenv("PATHEXT", ".EXE")
     return scripts, on_path
 
 
@@ -42,14 +45,14 @@ def test_check_deps_prefers_edge_tts_from_same_environment(
     scripts, on_path = dirs
     expected = _install(scripts, "edge-tts")
     _install(on_path, "edge-tts")
-    assert _check_deps(use_mpv=False) == expected
+    assert os.path.samefile(_check_deps(use_mpv=False), expected)
 
 
 def test_check_deps_falls_back_to_path(dirs: tuple[Path, Path]) -> None:
     _, on_path = dirs
     expected = _install(on_path, "edge-tts")
     _install(on_path, "mpv")
-    assert _check_deps(use_mpv=True) == expected
+    assert os.path.samefile(_check_deps(use_mpv=True), expected)
 
 
 @pytest.mark.parametrize("installed", ["edge-tts", "mpv", None])
