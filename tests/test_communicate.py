@@ -110,6 +110,14 @@ class TestRemoveIncompatibleCharacters:
         expected = " " * 9 + "\t\n  \r" + " " * 18
         assert remove_incompatible_characters(controls + allowed) == expected + allowed
 
+    @pytest.mark.parametrize("char", ["\ud800", "\udfff", "\ufffe", "\uffff"])
+    def test_replaces_other_characters_xml_does_not_allow(self, char: str) -> None:
+        # Half of a cut-off emoji is a lone surrogate, and PDF text extraction
+        # can give U+FFFE. The characters next to these ranges must stay.
+        text = f"\ud7ff{char}\ue000\ufffd\U00010000"
+        assert remove_incompatible_characters(text) == "\ud7ff \ue000\ufffd\U00010000"
+        assert list(Communicate(f"a{char}b").texts) == [b"a b"]
+
     def test_accepts_bytes(self) -> None:
         assert remove_incompatible_characters("é\v".encode()) == "é "
 

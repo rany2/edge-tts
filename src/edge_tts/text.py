@@ -4,8 +4,12 @@ import re
 from collections.abc import Generator
 from typing import Union
 
-# Keep tab (9), LF (10) and CR (13), which are allowed by XML.
-_INCOMPATIBLE_CHARACTERS = dict.fromkeys((*range(9), 11, 12, *range(14, 32)), " ")
+# The characters that XML doesn't allow: control characters other than tab (9),
+# LF (10) and CR (13), surrogates (which UTF-8 can't encode either), U+FFFE and
+# U+FFFF.
+_INCOMPATIBLE_CHARACTERS = dict.fromkeys(
+    (*range(9), 11, 12, *range(14, 32), *range(0xD800, 0xE000), 0xFFFE, 0xFFFF), " "
+)
 
 
 def remove_incompatible_characters(string: Union[str, bytes]) -> str:
