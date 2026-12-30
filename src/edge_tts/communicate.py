@@ -7,8 +7,8 @@ import json
 import math
 import threading
 from collections.abc import AsyncGenerator, Callable, Generator, Iterator
-from contextlib import AbstractContextManager, contextmanager, nullcontext
-from io import TextIOWrapper
+from contextlib import contextmanager
+from io import BufferedWriter, TextIOWrapper
 from queue import Queue
 from typing import Optional, Union
 from xml.sax.saxutils import escape, unescape
@@ -433,25 +433,44 @@ class Communicate:
         audio_fname: Union[str, bytes],
         metadata_fname: Optional[Union[str, bytes]],
     ) -> Iterator[Callable[[TTSChunk], None]]:
-        """Open the output files and yield a function that writes one chunk."""
-        metadata: Union[TextIOWrapper, AbstractContextManager[None]] = (
-            open(metadata_fname, "w", encoding="utf-8")
-            if metadata_fname is not None
-            else nullcontext()
-        )
-        with metadata, open(audio_fname, "wb") as audio:
+        """Yield a function that writes one chunk to the output files.
 
-            def write(message: TTSChunk) -> None:
-                if message["type"] == "audio":
-                    audio.write(message["data"])
-                elif isinstance(metadata, TextIOWrapper) and message["type"] in (
-                    "WordBoundary",
-                    "SentenceBoundary",
-                ):
-                    json.dump(message, metadata)
-                    metadata.write("\n")
+        The files are opened for writing only when the first chunk for
+        them arrives, so a run that fails before producing output (empty
+        text, a connection closed before any audio, ...) leaves existing
+        files untouched instead of truncating them. They are still probed
+        with an append-mode open first, so an unwritable path fails with
+        the real OSError before any request is made.
+        """
+        if metadata_fname is not None:
+            open(metadata_fname, "a", encoding="utf-8").close()
+        open(audio_fname, "ab").close()
 
+        audio: Optional[BufferedWriter] = None
+        metadata: Optional[TextIOWrapper] = None
+
+        def write(message: TTSChunk) -> None:
+            nonlocal audio, metadata
+            if message["type"] == "audio":
+                if audio is None:
+                    audio = open(audio_fname, "wb")
+                audio.write(message["data"])
+            elif metadata_fname is not None and message["type"] in (
+                "WordBoundary",
+                "SentenceBoundary",
+            ):
+                if metadata is None:
+                    metadata = open(metadata_fname, "w", encoding="utf-8")
+                json.dump(message, metadata)
+                metadata.write("\n")
+
+        try:
             yield write
+        finally:
+            if audio is not None:
+                audio.close()
+            if metadata is not None:
+                metadata.close()
 
     async def save(
         self,
