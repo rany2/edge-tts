@@ -24,6 +24,26 @@ def _parse_args() -> tuple[bool, list[str]]:
         help="Use mpv to play audio. By default, false on Windows and true on all other platforms",
     )
     args, tts_args = parser.parse_known_args()
+    # The README says edge-playback takes the edge-tts options except
+    # --write-media and --write-subtitles, because it writes those files
+    # itself. Forwarding them anyway puts a second copy after ours in
+    # _run_edge_tts(), and argparse keeps the last one: with
+    # --write-media the audio lands in the user's file, the temporary
+    # file stays empty and playback is silently skipped; with
+    # --write-subtitles mpv is handed the empty temporary subtitle file.
+    # Fail fast instead. Abbreviations count too, since the edge-tts
+    # parser accepts unambiguous prefixes such as --write-me.
+    for arg in tts_args:
+        if arg == "--":
+            break
+        name = arg[2:].split("=", 1)[0] if arg.startswith("--") else ""
+        if name and (
+            "write-media".startswith(name) or "write-subtitles".startswith(name)
+        ):
+            parser.error(
+                "edge-playback does not accept --write-media or "
+                "--write-subtitles; use edge-tts to save those files"
+            )
     use_mpv = sys.platform != "win32" or args.mpv
     return use_mpv, tts_args
 
