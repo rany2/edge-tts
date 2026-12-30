@@ -11,6 +11,27 @@ from typing import Optional
 
 from .util import pr_err
 
+# edge-playback writes the audio (and subtitles) to temporary files itself,
+# so these edge-tts options cannot be passed through: argparse keeps the last
+# occurrence, the temporary file would stay empty, and nothing would play.
+_OUTPUT_OPTIONS = ("--write-media", "--write-subtitles")
+
+
+def _reject_output_options(
+    parser: argparse.ArgumentParser, tts_args: list[str]
+) -> None:
+    for arg in tts_args:
+        if arg == "--":
+            break
+        name = arg.split("=", 1)[0]
+        # edge-tts accepts unambiguous abbreviations, e.g. --write-m.
+        matches = [option for option in _OUTPUT_OPTIONS if option.startswith(name)]
+        if name.startswith("--") and len(matches) == 1:
+            parser.error(
+                f"edge-playback does not take {matches[0]}; "
+                "use edge-tts to write the audio to a file"
+            )
+
 
 def _parse_args() -> tuple[bool, list[str]]:
     parser = argparse.ArgumentParser(
@@ -24,6 +45,7 @@ def _parse_args() -> tuple[bool, list[str]]:
         help="Use mpv to play audio. By default, false on Windows and true on all other platforms",
     )
     args, tts_args = parser.parse_known_args()
+    _reject_output_options(parser, tts_args)
     use_mpv = sys.platform != "win32" or args.mpv
     return use_mpv, tts_args
 
