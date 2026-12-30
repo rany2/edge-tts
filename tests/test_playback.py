@@ -8,7 +8,13 @@ from unittest import mock
 
 import pytest
 
-from edge_playback.__main__ import _check_deps, _main, _play_media, _run_edge_tts
+from edge_playback.__main__ import (
+    _check_deps,
+    _main,
+    _parse_args,
+    _play_media,
+    _run_edge_tts,
+)
 
 
 def _fake_popen(returncode: int) -> mock.MagicMock:
@@ -120,3 +126,35 @@ def test_main_plays_only_when_there_is_audio(audio: bytes) -> None:
         _main()
     assert play.called == bool(audio)
     assert not os.path.exists(media[0])
+
+
+@pytest.mark.parametrize(
+    "option",
+    [
+        "--write-media",
+        "--write-media=out.mp3",
+        "--write-subtitles",
+        "--write-subtitles=out.srt",
+        "--write-me",  # argparse abbreviation
+        "--write-su=out.srt",
+    ],
+)
+def test_main_rejects_write_options(
+    option: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Forwarding these would duplicate the --write-media/--write-subtitles
+    # edge-playback adds itself, and argparse keeps the last copy, so
+    # playback (or the subtitles) would silently not happen.
+    with (
+        mock.patch("sys.argv", ["edge-playback", "--text", "hi", option, "out"]),
+        pytest.raises(SystemExit) as exc,
+    ):
+        _main()
+    assert exc.value.code == 2
+    assert "does not accept --write-media" in capsys.readouterr().err
+
+
+def test_parse_args_allows_write_option_as_text() -> None:
+    with mock.patch("sys.argv", ["edge-playback", "--text=--write-media"]):
+        _, tts_args = _parse_args()
+    assert tts_args == ["--text=--write-media"]
