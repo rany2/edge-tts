@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import json
 import time
 from collections.abc import Callable, Iterator
 from types import SimpleNamespace
@@ -136,6 +137,62 @@ def test_complete_response(serve: Any) -> None:
     calls = serve(COMPLETE)
     assert run(collect(Communicate("hi"))) == b"MP3DATA"
     assert calls["connections"] == 1
+
+
+def test_metadata_message_with_several_boundaries_yields_all(
+    serve: Any,
+) -> None:
+    # One audio.metadata message can carry several boundary entries in its
+    # Metadata list; none of them may be dropped.
+    def boundary(offset: int, duration: int, text: str) -> dict[str, Any]:
+        return {
+            "Type": "WordBoundary",
+            "Data": {
+                "Offset": offset,
+                "Duration": duration,
+                "text": {"Text": text},
+            },
+        }
+
+    metadata = SimpleNamespace(
+        type=aiohttp.WSMsgType.TEXT,
+        data=(
+            "X-RequestId:abc\r\nContent-Type:application/json\r\n"
+            "Path:audio.metadata\r\n\r\n"
+            + json.dumps(
+                {
+                    "Metadata": [
+                        boundary(0, 1000, "hello"),
+                        boundary(1000, 2000, "world"),
+                        {"Type": "SessionEnd", "Data": {}},
+                    ]
+                }
+            )
+        ),
+    )
+    serve(
+        [
+            text_msg("response"),
+            text_msg("turn.start"),
+            metadata,
+            audio_msg(),
+            text_msg("turn.end"),
+        ]
+    )
+
+    async def collect_all() -> list[Any]:
+        return [chunk async for chunk in Communicate("hello world").stream()]
+
+    assert run(collect_all()) == [
+        {"type": "WordBoundary", "offset": 0, "duration": 1000, "text": "hello"},
+        {
+            "type": "WordBoundary",
+            "offset": 1000,
+            "duration": 2000,
+            "text": "world",
+        },
+        {"type": "audio", "data": b"MP3DATA"},
+    ]
 
 
 def test_early_close_is_retried(serve: Any) -> None:
