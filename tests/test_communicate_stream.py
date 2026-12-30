@@ -278,6 +278,76 @@ def test_stream_sync_stops_when_consumer_breaks(
     assert requests in (["started"], ["started", "started", "cancelled"])
 
 
+def test_stream_sync_producer_does_not_run_ahead_of_consumer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A slow consumer must not let stream_sync() synthesize the whole
+    text into memory ahead of it: the queue between the producer thread
+    and the consumer is bounded, so the producer waits for room."""
+    produced: list[int] = []
+
+    async def fake_stream(self: Communicate) -> Any:
+        for i in range(100):
+            produced.append(i)
+            yield {"type": "audio", "data": bytes([i])}
+
+    monkeypatch.setattr(Communicate, "_Communicate__stream", fake_stream)
+
+    with contextlib.closing(Communicate("hello").stream_sync()) as chunks:
+        first = next(chunks)
+        # Give the producer every chance to race ahead.
+        time.sleep(0.5)
+        # One chunk consumed, a bounded queueful waiting, and at most
+        # one more in the producer's hand -- nowhere near all 100.
+        assert len(produced) <= 20
+        received = [first, *chunks]
+
+    assert [chunk["data"][0] for chunk in received] == list(range(100))
+
+
+def test_stream_sync_break_with_full_queue_does_not_hang(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Leaving stream_sync() while the bounded queue is full must still
+    stop promptly: the producer and the end-of-stream marker are both
+    waiting for room that will never come."""
+    produced: list[int] = []
+
+    async def fake_stream(self: Communicate) -> Any:
+        for i in range(100):
+            produced.append(i)
+            yield {"type": "audio", "data": bytes([i])}
+
+    monkeypatch.setattr(Communicate, "_Communicate__stream", fake_stream)
+
+    start = time.monotonic()
+    with contextlib.closing(Communicate("hello").stream_sync()) as chunks:
+        next(chunks)
+        time.sleep(0.5)  # let the queue fill up
+    assert time.monotonic() - start < 5
+    assert len(produced) < 100
+
+
+def test_stream_sync_error_arrives_after_queued_chunks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An error raised after more chunks than the queue can hold is
+    still delivered, after every chunk queued ahead of it."""
+
+    async def fake_stream(self: Communicate) -> Any:
+        for i in range(50):
+            yield {"type": "audio", "data": bytes([i])}
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(Communicate, "_Communicate__stream", fake_stream)
+
+    received: list[Any] = []
+    with pytest.raises(RuntimeError, match="boom"):
+        for chunk in Communicate("hello").stream_sync():
+            received.append(chunk)
+    assert [chunk["data"][0] for chunk in received] == list(range(50))
+
+
 def test_stream_closes_connection_when_consumer_breaks(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
