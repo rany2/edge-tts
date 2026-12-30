@@ -178,7 +178,10 @@ class Communicate:
             "cumulative_audio_bytes": 0,
         }
 
-    def __parse_metadata(self, data: bytes) -> TTSChunk:
+    def __parse_metadata(self, data: bytes) -> list[TTSChunk]:
+        # One message can carry several boundary entries; keep them all,
+        # in order, instead of returning after the first one.
+        chunks: list[TTSChunk] = []
         for meta_obj in json.loads(data)["Metadata"]:
             meta_type = meta_obj["Type"]
             if meta_type in ("WordBoundary", "SentenceBoundary"):
@@ -186,16 +189,21 @@ class Communicate:
                     meta_obj["Data"]["Offset"] + self.state["offset_compensation"]
                 )
                 current_duration = meta_obj["Data"]["Duration"]
-                return {
-                    "type": meta_type,
-                    "offset": current_offset,
-                    "duration": current_duration,
-                    "text": unescape(meta_obj["Data"]["text"]["Text"]),
-                }
-            if meta_type in ("SessionEnd",):
+                chunks.append(
+                    {
+                        "type": meta_type,
+                        "offset": current_offset,
+                        "duration": current_duration,
+                        "text": unescape(meta_obj["Data"]["text"]["Text"]),
+                    }
+                )
+            elif meta_type in ("SessionEnd",):
                 continue
-            raise UnknownResponse(f"Unknown metadata type: {meta_type}")
-        raise UnexpectedResponse("No WordBoundary metadata found")
+            else:
+                raise UnknownResponse(f"Unknown metadata type: {meta_type}")
+        if not chunks:
+            raise UnexpectedResponse("No WordBoundary metadata found")
+        return chunks
 
     def __compensate_offset(self) -> None:
         """Update inter-chunk offset_compensation from cumulative CBR audio bytes.
@@ -297,14 +305,16 @@ class Communicate:
                     if path is not None:
                         received_paths.append(path.decode("utf-8", "replace"))
                     if path == b"audio.metadata":
-                        # Parse the metadata and yield it.
-                        parsed_metadata = self.__parse_metadata(data)
-                        yield parsed_metadata
+                        # Parse the metadata and yield every boundary in it.
+                        for parsed_metadata in self.__parse_metadata(data):
+                            yield parsed_metadata
 
-                        # Update the last duration offset for use by the next SSML request.
-                        self.state["last_duration_offset"] = (
-                            parsed_metadata["offset"] + parsed_metadata["duration"]
-                        )
+                            # Update the last duration offset for use by the
+                            # next SSML request.
+                            self.state["last_duration_offset"] = (
+                                parsed_metadata["offset"]
+                                + parsed_metadata["duration"]
+                            )
                     elif path == b"turn.end":
                         # Compute inter-chunk offset from actual CBR
                         # audio bytes (see __compensate_offset).
