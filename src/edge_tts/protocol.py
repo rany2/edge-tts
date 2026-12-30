@@ -3,6 +3,7 @@
 import time
 import uuid
 from typing import Union
+from xml.sax.saxutils import escape
 
 from .config import TTSConfig
 
@@ -92,9 +93,15 @@ def mkssml(tc: TTSConfig, escaped_text: Union[str, bytes]) -> str:
     if isinstance(escaped_text, bytes):
         escaped_text = escaped_text.decode("utf-8")
 
+    # The voice is the one free-form value in the document: rate, volume and
+    # pitch are validated against strict patterns, and the text arrives
+    # escaped. Escape it for the attribute so a voice containing a quote or
+    # angle bracket cannot make the SSML malformed or inject elements.
+    voice = escape(tc.voice, {"'": "&apos;", '"': "&quot;"})
+
     return (
         "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='en-US'>"
-        f"<voice name='{tc.voice}'>"
+        f"<voice name='{voice}'>"
         f"<prosody pitch='{tc.pitch}' rate='{tc.rate}' volume='{tc.volume}'>"
         f"{escaped_text}"
         "</prosody>"
