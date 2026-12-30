@@ -223,6 +223,8 @@ class ProgressBar:
         Returns:
             None
         """
+        if self._finished:
+            return
         now = self._time_fn()
         if (
             self._last_render is not None
@@ -269,6 +271,9 @@ class ProgressBar:
         fraction = self.fraction
         elapsed = self._time_fn() - self._start
         eta = format_time(elapsed / fraction - elapsed) if fraction > 0 else "--:--"
+        # Received audio can outgrow the estimate. Only finish() confirms success.
+        if not self._complete:
+            fraction = min(fraction, 0.99)
         prefix = f"{int(fraction * 100):3d}%|"
         suffix = f"| {format_bytes(self._audio_bytes)}  {format_time(elapsed)}<{eta}"
         bar_width = max(MIN_BAR_WIDTH, self._width - len(prefix) - len(suffix))
