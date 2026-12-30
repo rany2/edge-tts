@@ -148,19 +148,31 @@ class TestProgressBar:
 
     def test_finish_shows_100_percent_once(self) -> None:
         stream = io.StringIO()
-        progress = _bar(stream=stream)
+        progress = _bar("one", stream=stream, min_interval=0)
+        progress.advance("one")
+        progress.set_audio_timeline(TICKS_PER_SECOND)
+        progress.add_audio_bytes(BYTES_PER_SECOND)
+        progress.render()
+        assert "100%" not in stream.getvalue()
         progress.finish()
         progress.finish()
         progress.close()
+        progress.render()
         assert stream.getvalue().count("100%") == 1
         assert stream.getvalue().endswith("\n")
 
     def test_close_after_render_ends_line_without_completing(self) -> None:
         stream = io.StringIO()
-        progress = _bar(stream=stream)
+        progress = _bar("one two", stream=stream, min_interval=0)
+        progress.advance("one")
+        progress.set_audio_timeline(TICKS_PER_SECOND)
+        # More audio arrived than the first boundary predicted.
+        progress.add_audio_bytes(3 * BYTES_PER_SECOND)
         progress.render()
         progress.close()
+        progress.render()
         assert stream.getvalue().endswith("\n")
+        assert "99%" in stream.getvalue()
         assert "100%" not in stream.getvalue()
 
     def test_close_without_render_writes_nothing(self) -> None:
