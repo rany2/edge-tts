@@ -9,7 +9,7 @@ import threading
 from collections.abc import AsyncGenerator, Callable, Generator, Iterator
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from io import TextIOWrapper
-from queue import Queue
+from queue import Full, Queue
 from typing import Optional, Union
 from xml.sax.saxutils import escape, unescape
 
@@ -470,12 +470,40 @@ class Communicate:
 
         async def get_items() -> None:
             async for item in self.stream():
-                queue.put(item)
+                # Wait for room instead of queueing without bound: a slow
+                # consumer (playing the audio back in real time, say) must
+                # not let the producer synthesize the whole text into
+                # memory ahead of it. The sleep keeps the wait cancellable
+                # and lets the loop keep reading from the connection.
+                while not consumer_done.is_set():
+                    try:
+                        queue.put_nowait(item)
+                        break
+                    except Full:
+                        await asyncio.sleep(0.05)
+                else:
+                    return
 
-        queue: Queue[Union[TTSChunk, BaseException, None]] = Queue()
+        # Bounded, so the producer above can only run a few chunks ahead
+        # of the consumer.
+        queue: Queue[Union[TTSChunk, BaseException, None]] = Queue(maxsize=16)
         loop = asyncio.new_event_loop()
         task = loop.create_task(get_items())
         worker_done = threading.Event()
+        consumer_done = threading.Event()
+
+        def put_sentinel(item: Union[BaseException, None]) -> None:
+            # The error and end-of-stream markers go through the same
+            # bounded queue, so they have to wait for room like any chunk
+            # -- but not forever: if the consumer has already stopped,
+            # nobody will ever make room, and blocking here would hang
+            # the executor shutdown in the consumer's cleanup.
+            while not consumer_done.is_set():
+                try:
+                    queue.put(item, timeout=0.05)
+                    return
+                except Full:
+                    continue
 
         def fetch_async_items() -> None:
             asyncio.set_event_loop(loop)
@@ -483,7 +511,7 @@ class Communicate:
                 loop.run_until_complete(task)
             except BaseException as exc:  # pylint: disable=broad-exception-caught
                 # Hand the error to the consumer, otherwise it would wait forever.
-                queue.put(exc)
+                put_sentinel(exc)
             finally:
                 try:
                     # Runs here rather than in the caller's thread, which may
@@ -492,7 +520,7 @@ class Communicate:
                 finally:
                     asyncio.set_event_loop(None)
                     worker_done.set()
-                    queue.put(None)
+                    put_sentinel(None)
 
         try:
             with concurrent.futures.ThreadPoolExecutor() as executor:
@@ -509,6 +537,9 @@ class Communicate:
                     # If the consumer stopped early (break, an exception or
                     # Ctrl+C), cancel the remaining requests instead of
                     # waiting for the rest of the text to be synthesized.
+                    # consumer_done also releases a producer or sentinel
+                    # waiting for room in the bounded queue.
+                    consumer_done.set()
                     loop.call_soon_threadsafe(task.cancel)
         finally:
             # A second Ctrl+C can interrupt the executor while the worker is
