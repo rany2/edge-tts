@@ -8,7 +8,13 @@ from unittest import mock
 
 import pytest
 
-from edge_playback.__main__ import _check_deps, _main, _play_media, _run_edge_tts
+from edge_playback.__main__ import (
+    _check_deps,
+    _main,
+    _parse_args,
+    _play_media,
+    _run_edge_tts,
+)
 
 
 def _fake_popen(returncode: int) -> mock.MagicMock:
@@ -37,6 +43,40 @@ def fixture_dirs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path,
         # shutil.which uses the extension's spelling from PATHEXT.
         monkeypatch.setenv("PATHEXT", ".EXE")
     return scripts, on_path
+
+
+@pytest.mark.parametrize(
+    "option",
+    [
+        "--write-media",
+        "--write-media=out.mp3",
+        "--write-m",
+        "--write-subtitles",
+        "--write-subtitles=out.srt",
+        "--write-s",
+    ],
+)
+def test_parse_args_rejects_output_options(
+    option: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Passing these through would override the temporary file edge-playback
+    # plays from, so the audio would be written elsewhere and never played.
+    monkeypatch.setattr("sys.argv", ["edge-playback", "--text", "hi", option])
+    with pytest.raises(SystemExit) as exc:
+        _parse_args()
+    assert exc.value.code == 2
+    assert "edge-playback does not take --write-" in capsys.readouterr().err
+
+
+def test_parse_args_passes_other_options_through(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "sys.argv",
+        ["edge-playback", "--text=--write-media", "--voice", "en-US-GuyNeural"],
+    )
+    _use_mpv, tts_args = _parse_args()
+    assert tts_args == ["--text=--write-media", "--voice", "en-US-GuyNeural"]
 
 
 def test_check_deps_prefers_edge_tts_from_same_environment(
