@@ -1,6 +1,7 @@
 """Tests for the pure helpers and offline behaviour of edge_tts.communicate."""
 
 import time
+import xml.etree.ElementTree as ET
 from unittest import mock
 from xml.sax.saxutils import escape
 
@@ -230,6 +231,26 @@ class TestSsml:
             "<prosody pitch='+2Hz' rate='+5%' volume='-10%'>hi &amp; bye</prosody>"
             "</voice></speak>"
         )
+
+    @pytest.mark.parametrize(
+        "voice",
+        [
+            "en-US-Ava'Neural",
+            'en-US-Ava&<>"Neural',
+            # A crafted long-form name must not be able to close the voice
+            # element and inject SSML of its own.
+            "Microsoft Server Speech Text to Speech Voice "
+            "(en-US, AvaNeural'/><break time='1s'/><voice name='x)",
+        ],
+    )
+    def test_mkssml_escapes_voice_name(self, voice: str) -> None:
+        tc = TTSConfig(voice, "+0%", "+0%", "+0Hz", "SentenceBoundary")
+        root = ET.fromstring(mkssml(tc, b"hi"))
+        ns = {"ssml": "http://www.w3.org/2001/10/synthesis"}
+        voices = root.findall(".//ssml:voice", ns)
+        assert len(voices) == 1
+        assert voices[0].get("name") == tc.voice
+        assert root.find(".//ssml:break", ns) is None
 
     def test_ssml_headers_plus_data(self) -> None:
         assert ssml_headers_plus_data("rid", "ts", "<speak/>") == (
