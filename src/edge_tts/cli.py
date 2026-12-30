@@ -140,27 +140,40 @@ async def _run_tts(args: CLIArgs) -> None:
     )
     audio_file: Optional[BinaryIO] = None
     sub_file: Optional[TextIO] = None
+    media_path = (
+        args.write_media
+        if args.write_media is not None and args.write_media != "-"
+        else None
+    )
+    subs_path = (
+        args.write_subtitles
+        if args.write_subtitles is not None and args.write_subtitles != "-"
+        else None
+    )
     try:
-        audio_file = (
-            open(args.write_media, "wb")
-            if args.write_media is not None and args.write_media != "-"
-            else sys.stdout.buffer
-        )
-        sub_file = (
-            open(args.write_subtitles, "w", encoding="utf-8")
-            if args.write_subtitles is not None and args.write_subtitles != "-"
-            else None
-        )
-        if sub_file is None and args.write_subtitles == "-":
+        # Probe the output paths with an append-mode open so an unwritable
+        # path fails before any request is made, but only open them for
+        # writing once there is output to write: a run that fails before
+        # producing audio must not truncate existing files.
+        if media_path is not None:
+            open(media_path, "ab").close()
+        else:
+            audio_file = sys.stdout.buffer
+        if subs_path is not None:
+            open(subs_path, "a", encoding="utf-8").close()
+        elif args.write_subtitles == "-":
             sub_file = sys.stderr
 
         async for chunk in communicate.stream():
             if chunk["type"] == "audio":
+                if audio_file is None:
+                    assert media_path is not None
+                    audio_file = open(media_path, "wb")
                 audio_file.write(chunk["data"])
                 if progress is not None:
                     progress.add_audio_bytes(len(chunk["data"]))
             elif chunk["type"] in ("WordBoundary", "SentenceBoundary"):
-                if sub_file is not None:
+                if sub_file is not None or subs_path is not None:
                     submaker.feed(chunk)
                 if progress is not None:
                     progress.advance(chunk["text"])
@@ -179,8 +192,9 @@ async def _run_tts(args: CLIArgs) -> None:
             sys.stderr.flush()
             sys.stderr.buffer.write(submaker.get_srt().encode("utf-8"))
             sys.stderr.flush()
-        elif sub_file is not None:
-            sub_file.write(submaker.get_srt())
+        elif subs_path is not None:
+            with open(subs_path, "w", encoding="utf-8") as subs_file:
+                subs_file.write(submaker.get_srt())
     finally:
         # No-op if the run already completed; this is for the paths where it
         # did not, so a failed run does not leave a bar sitting at 99%.

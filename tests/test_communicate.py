@@ -1,6 +1,9 @@
 """Tests for the pure helpers and offline behaviour of edge_tts.communicate."""
 
+import json
 import time
+from collections.abc import Iterator
+from pathlib import Path
 from unittest import mock
 from xml.sax.saxutils import escape
 
@@ -8,6 +11,7 @@ import pytest
 
 from edge_tts.communicate import Communicate
 from edge_tts.config import TTSConfig
+from edge_tts.exceptions import NoAudioReceived
 from edge_tts.protocol import (
     date_to_string,
     get_headers_and_data,
@@ -17,6 +21,7 @@ from edge_tts.protocol import (
     ssml_headers_plus_data,
 )
 from edge_tts.text import remove_incompatible_characters, split_text_by_byte_length
+from edge_tts.typing import TTSChunk
 
 
 class TestGetHeadersAndData:
@@ -293,3 +298,51 @@ class TestCommunicateInit:
     ) -> None:
         with pytest.raises(exc):
             Communicate(**kwargs)  # type: ignore[arg-type]
+
+
+class TestSaveOutputFiles:
+    def test_failed_run_preserves_existing_files(self, tmp_path: Path) -> None:
+        # Whitespace-only text raises NoAudioReceived without any request;
+        # it must not truncate output files from an earlier run.
+        audio = tmp_path / "hello.mp3"
+        metadata = tmp_path / "hello.json"
+        audio.write_bytes(b"old audio")
+        metadata.write_text("old metadata\n", encoding="utf-8")
+
+        with pytest.raises(NoAudioReceived):
+            Communicate("   ").save_sync(str(audio), str(metadata))
+
+        assert audio.read_bytes() == b"old audio"
+        assert metadata.read_text(encoding="utf-8") == "old metadata\n"
+
+    def test_successful_run_replaces_existing_files(self, tmp_path: Path) -> None:
+        audio = tmp_path / "hello.mp3"
+        metadata = tmp_path / "hello.json"
+        audio.write_bytes(b"old audio that is longer than the new audio")
+        metadata.write_text("old metadata\n", encoding="utf-8")
+
+        def fake_stream_sync(_self: Communicate) -> Iterator[TTSChunk]:
+            yield {
+                "type": "SentenceBoundary",
+                "offset": 0,
+                "duration": 1000,
+                "text": "hello",
+            }
+            yield {"type": "audio", "data": b"new audio"}
+
+        with mock.patch.object(Communicate, "stream_sync", fake_stream_sync):
+            Communicate("hello").save_sync(str(audio), str(metadata))
+
+        assert audio.read_bytes() == b"new audio"
+        lines = metadata.read_text(encoding="utf-8").splitlines()
+        assert [json.loads(line)["text"] for line in lines] == ["hello"]
+
+    def test_unwritable_path_raises_before_streaming(self, tmp_path: Path) -> None:
+        # Opening a directory for writing must surface the real OSError
+        # before synthesis starts, not after it.
+        with (
+            mock.patch.object(Communicate, "stream_sync") as stream_sync,
+            pytest.raises(OSError),
+        ):
+            Communicate("hello").save_sync(str(tmp_path))
+        stream_sync.assert_not_called()

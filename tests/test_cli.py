@@ -18,6 +18,7 @@ from edge_tts.cli import (
     _should_show_progress,
     main,
 )
+from edge_tts.exceptions import NoAudioReceived
 from edge_tts.progress import ProgressBar
 from edge_tts.typing import TTSChunk
 
@@ -237,3 +238,49 @@ def test_progress_follows_text_with_control_characters(tmp_path: Path) -> None:
     ):
         asyncio.run(_run_tts(args))
     assert bars[0].text_fraction == 1.0
+
+
+def test_failed_run_preserves_existing_output_files(tmp_path: Path) -> None:
+    # A run that fails before producing audio must not truncate the
+    # media/subtitle files left by an earlier run.
+    async def stream(chunks: list[TTSChunk]) -> AsyncIterator[TTSChunk]:
+        for chunk in chunks:
+            yield chunk
+        raise NoAudioReceived("no audio")
+
+    media = tmp_path / "hello.mp3"
+    subs = tmp_path / "hello.srt"
+    media.write_bytes(b"old audio")
+    subs.write_text("old subtitles\n", encoding="utf-8")
+    args = _make_args(write_media=str(media), write_subtitles=str(subs))
+    with mock.patch("edge_tts.cli.Communicate") as communicate:
+        communicate.return_value.stream.return_value = stream([])
+        with pytest.raises(NoAudioReceived):
+            asyncio.run(_run_tts(args))
+
+    assert media.read_bytes() == b"old audio"
+    assert subs.read_text(encoding="utf-8") == "old subtitles\n"
+
+
+def test_successful_run_replaces_existing_output_files(tmp_path: Path) -> None:
+    async def stream() -> AsyncIterator[TTSChunk]:
+        yield {
+            "type": "SentenceBoundary",
+            "text": "hello",
+            "offset": 0,
+            "duration": 1000,
+        }
+        yield {"type": "audio", "data": b"new audio"}
+
+    media = tmp_path / "hello.mp3"
+    subs = tmp_path / "hello.srt"
+    media.write_bytes(b"old audio that is longer than the new audio")
+    subs.write_text("old subtitles\n", encoding="utf-8")
+    args = _make_args(write_media=str(media), write_subtitles=str(subs))
+    with mock.patch("edge_tts.cli.Communicate") as communicate:
+        communicate.return_value.stream.return_value = stream()
+        asyncio.run(_run_tts(args))
+
+    assert media.read_bytes() == b"new audio"
+    assert "hello" in subs.read_text(encoding="utf-8")
+    assert "old subtitles" not in subs.read_text(encoding="utf-8")
