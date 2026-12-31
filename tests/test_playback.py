@@ -120,3 +120,41 @@ def test_main_plays_only_when_there_is_audio(audio: bytes) -> None:
         _main()
     assert play.called == bool(audio)
     assert not os.path.exists(media[0])
+
+
+@pytest.mark.parametrize("run", [_run_edge_tts, _play_media])
+def test_ctrl_c_terminates_the_child(run: object) -> None:
+    popen = _fake_popen(0)
+    process = popen.return_value.__enter__.return_value
+    process.communicate.side_effect = KeyboardInterrupt
+    with (
+        mock.patch("edge_playback.__main__.subprocess.Popen", popen),
+        pytest.raises(KeyboardInterrupt),
+    ):
+        if run is _run_edge_tts:
+            _run_edge_tts("edge-tts", "out.mp3", None, [])
+        else:
+            _play_media(True, "out.mp3", None)
+    process.terminate.assert_called_once_with()
+    process.wait.assert_called_once_with()
+
+
+def test_main_ctrl_c_exits_130_and_cleans_up(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    media: list[str] = []
+
+    def ctrl_c(_edge_tts: str, mp3_fname: str, *_args: object) -> None:
+        media.append(mp3_fname)
+        raise KeyboardInterrupt
+
+    with (
+        mock.patch("sys.argv", ["edge-playback", "--text", "hi"]),
+        mock.patch("edge_playback.__main__._check_deps", return_value="edge-tts"),
+        mock.patch("edge_playback.__main__._run_edge_tts", ctrl_c),
+        pytest.raises(SystemExit) as exc,
+    ):
+        _main()
+    assert exc.value.code == 130
+    assert capsys.readouterr().err.endswith("\nOperation canceled.\n")
+    assert not os.path.exists(media[0])

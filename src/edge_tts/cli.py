@@ -4,7 +4,7 @@ import argparse
 import asyncio
 import codecs
 import sys
-from typing import BinaryIO, Optional, TextIO
+from typing import BinaryIO, NoReturn, Optional, TextIO
 
 from tabulate import tabulate
 
@@ -114,9 +114,15 @@ def _confirm_terminal_output(args: CLIArgs) -> bool:
             )
             input()
     except KeyboardInterrupt:
-        print("\nOperation canceled.", file=sys.stderr)
         return False
     return True
+
+
+def _exit_canceled() -> NoReturn:
+    """Report a user cancellation and exit as if killed by SIGINT (128 + 2),
+    so scripts do not treat a canceled run as a success."""
+    print("\nOperation canceled.", file=sys.stderr)
+    sys.exit(130)
 
 
 async def _run_tts(args: CLIArgs) -> None:
@@ -234,7 +240,10 @@ def main() -> None:
     args = parser.parse_args(namespace=CLIArgs())
 
     if args.list_voices:
-        asyncio.run(_print_voices(proxy=args.proxy))
+        try:
+            asyncio.run(_print_voices(proxy=args.proxy))
+        except KeyboardInterrupt:
+            _exit_canceled()
         return
 
     # Read the text and ask for confirmation before starting the event loop.
@@ -244,11 +253,18 @@ def main() -> None:
         if args.file is not None:
             args.text = _read_text(args.file)
     except KeyboardInterrupt:
-        print("\nOperation canceled.", file=sys.stderr)
-        return
+        _exit_canceled()
 
-    if args.text is not None and _confirm_terminal_output(args):
-        asyncio.run(_run_tts(args))
+    if args.text is not None:
+        if not _confirm_terminal_output(args):
+            _exit_canceled()
+        try:
+            asyncio.run(_run_tts(args))
+        except KeyboardInterrupt:
+            # Ctrl+C during synthesis cancels the request in _run_tts, then
+            # asyncio.run() re-raises it here; report it like the other
+            # cancellation points instead of dumping a traceback.
+            _exit_canceled()
 
 
 if __name__ == "__main__":
