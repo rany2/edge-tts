@@ -117,6 +117,28 @@ def test_audio_only_keeps_progress_without_collecting_subtitles(tmp_path: Path) 
     feed.assert_not_called()
 
 
+def test_same_file_for_media_and_subtitles_is_rejected(tmp_path: Path) -> None:
+    # Writing the audio and the subtitles through two handles to one file
+    # corrupts both: each handle keeps its own offset, so the subtitles
+    # written at the end overwrite the start of the audio. The run must be
+    # rejected before the existing file is truncated.
+    output = tmp_path / "out.mp3"
+    output.write_bytes(b"keep me")
+    args = _make_args(
+        write_media=str(output), write_subtitles=str(tmp_path / "./out.mp3")
+    )
+
+    async def stream() -> AsyncIterator[TTSChunk]:
+        yield {"type": "SentenceBoundary", "text": "hello", "offset": 0, "duration": 1}
+        yield {"type": "audio", "data": b"audio"}
+
+    with mock.patch("edge_tts.cli.Communicate") as communicate:
+        communicate.return_value.stream.return_value = stream()
+        with pytest.raises(ValueError, match="same file"):
+            asyncio.run(_run_tts(args))
+    assert output.read_bytes() == b"keep me"
+
+
 @pytest.mark.parametrize("source", ["-", "/dev/stdin"])
 def test_stdin_is_read_as_utf8(source: str) -> None:
     # Like --file, piped text is UTF-8 whatever the locale's encoding is

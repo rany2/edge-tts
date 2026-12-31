@@ -1,6 +1,9 @@
 """Tests for the pure helpers and offline behaviour of edge_tts.communicate."""
 
+import asyncio
 import time
+from collections.abc import AsyncIterator, Iterator
+from pathlib import Path
 from unittest import mock
 from xml.sax.saxutils import escape
 
@@ -17,6 +20,7 @@ from edge_tts.protocol import (
     ssml_headers_plus_data,
 )
 from edge_tts.text import remove_incompatible_characters, split_text_by_byte_length
+from edge_tts.typing import TTSChunk
 
 
 class TestGetHeadersAndData:
@@ -293,3 +297,68 @@ class TestCommunicateInit:
     ) -> None:
         with pytest.raises(exc):
             Communicate(**kwargs)  # type: ignore[arg-type]
+
+
+class TestSaveSameFile:
+    """Audio and metadata written to one file through two handles corrupt
+    each other, so save()/save_sync() must reject it before truncating."""
+
+    @staticmethod
+    def _chunks() -> list[TTSChunk]:
+        return [
+            {"type": "audio", "data": b"audio"},
+            {"type": "SentenceBoundary", "offset": 0, "duration": 1, "text": "hi"},
+        ]
+
+    def test_save_sync_rejects_same_file(self, tmp_path: Path) -> None:
+        output = tmp_path / "out.mp3"
+        output.write_bytes(b"keep me")
+
+        def stream_sync(_self: Communicate) -> Iterator[TTSChunk]:
+            yield from self._chunks()
+
+        with (
+            mock.patch.object(Communicate, "stream_sync", stream_sync),
+            pytest.raises(ValueError, match="same file"),
+        ):
+            # A bytes path and a str path can still name the same file.
+            Communicate("hello").save_sync(
+                str(output).encode(), str(tmp_path / "./out.mp3")
+            )
+        assert output.read_bytes() == b"keep me"
+
+    def test_save_rejects_same_file(self, tmp_path: Path) -> None:
+        output = tmp_path / "out.mp3"
+        output.write_bytes(b"keep me")
+
+        async def stream(_self: Communicate) -> AsyncIterator[TTSChunk]:
+            for chunk in self._chunks():
+                yield chunk
+
+        with (
+            mock.patch.object(Communicate, "stream", stream),
+            pytest.raises(ValueError, match="same file"),
+        ):
+            asyncio.run(
+                Communicate("hello").save(str(output), str(tmp_path / "./out.mp3"))
+            )
+        assert output.read_bytes() == b"keep me"
+
+    def test_save_sync_rejects_symlink_to_audio_file(self, tmp_path: Path) -> None:
+        output = tmp_path / "out.mp3"
+        output.write_bytes(b"keep me")
+        link = tmp_path / "metadata.jsonl"
+        try:
+            link.symlink_to(output)
+        except OSError:
+            pytest.skip("symlinks are not available")
+
+        def stream_sync(_self: Communicate) -> Iterator[TTSChunk]:
+            yield from self._chunks()
+
+        with (
+            mock.patch.object(Communicate, "stream_sync", stream_sync),
+            pytest.raises(ValueError, match="same file"),
+        ):
+            Communicate("hello").save_sync(str(output), str(link))
+        assert output.read_bytes() == b"keep me"
