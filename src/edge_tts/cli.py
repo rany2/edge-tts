@@ -68,11 +68,12 @@ def _read_text(path: str) -> str:
     if path in ("-", "/dev/stdin"):
         # Decode like --file, not in the locale encoding.
         data = sys.stdin.buffer.read()
-        return data.decode(_text_encoding(data))
-
-    with open(path, "rb") as file:
-        data = file.read()
+    else:
+        with open(path, "rb") as file:
+            data = file.read()
     # Preserve universal newlines from opening the file in text mode.
+    # Stdin needs the same treatment: piped Windows text has CRLF endings,
+    # and a stray carriage return would otherwise stay in the spoken text.
     return data.decode(_text_encoding(data)).replace("\r\n", "\n").replace("\r", "\n")
 
 
