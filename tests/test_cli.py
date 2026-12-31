@@ -133,6 +133,23 @@ def test_stdin_is_read_as_utf8(source: str) -> None:
     assert run_tts.call_args.args[0].text == text
 
 
+@pytest.mark.parametrize("source", ["-", "/dev/stdin"])
+def test_stdin_newlines_are_normalized_like_file(source: str) -> None:
+    # --file preserves universal newlines, so CRLF and CR endings become LF.
+    # Piped text (e.g. from Windows) must not keep the carriage returns.
+    stdin = io.TextIOWrapper(
+        io.BytesIO("Olá\r\n世界\r".encode("utf-8")), encoding="cp1252"
+    )
+    run_tts = mock.AsyncMock()
+    with (
+        mock.patch("sys.argv", ["edge-tts", "-f", source]),
+        mock.patch("sys.stdin", stdin),
+        mock.patch("edge_tts.cli._run_tts", run_tts),
+    ):
+        main()
+    assert run_tts.call_args.args[0].text == "Olá\n世界\n"
+
+
 @pytest.mark.parametrize("encoding", ["utf-8-sig", "utf-16", "utf-16-be", "utf-32"])
 @pytest.mark.parametrize("source", ["file", "stdin"])
 def test_byte_order_mark_selects_the_encoding(
