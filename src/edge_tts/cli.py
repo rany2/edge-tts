@@ -9,6 +9,7 @@ from typing import BinaryIO, Optional, TextIO
 from tabulate import tabulate
 
 from . import Communicate, SubMaker, list_voices
+from .communicate import _paths_are_same_file
 from .constants import DEFAULT_VOICE
 from .progress import ProgressBar
 from .text import remove_incompatible_characters
@@ -121,6 +122,20 @@ def _confirm_terminal_output(args: CLIArgs) -> bool:
 
 async def _run_tts(args: CLIArgs) -> None:
     """Run TTS after parsing arguments from command line."""
+    # "-" is stdout for the media and stderr for the subtitles, so only two
+    # real paths can collide. Reject before anything is truncated or the
+    # service is contacted: two handles to one file corrupt both outputs.
+    if (
+        args.write_media is not None
+        and args.write_media != "-"
+        and args.write_subtitles is not None
+        and args.write_subtitles != "-"
+        and _paths_are_same_file(args.write_media, args.write_subtitles)
+    ):
+        raise ValueError(
+            "--write-media and --write-subtitles refer to the same file; "
+            "write them to different files."
+        )
 
     communicate = Communicate(
         args.text,
