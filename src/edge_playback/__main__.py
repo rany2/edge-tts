@@ -83,7 +83,15 @@ def _run_edge_tts(
         edge_tts_cmd.append(f"--write-subtitles={srt_fname}")
     edge_tts_cmd = edge_tts_cmd + tts_args
     with subprocess.Popen(edge_tts_cmd) as process:
-        process.communicate()
+        try:
+            process.communicate()
+        except KeyboardInterrupt:
+            # The child may not have received the SIGINT (e.g. it was sent
+            # to this process only); stop it instead of leaving it writing
+            # to a temporary file that is about to be deleted.
+            process.terminate()
+            process.wait()
+            raise
     if process.returncode != 0:
         sys.exit(1)
 
@@ -107,7 +115,12 @@ def _play_media(use_mpv: bool, mp3_fname: str, srt_fname: Optional[str]) -> None
         mpv_cmd.append(f"--sub-file={srt_fname}")
     mpv_cmd.append(mp3_fname)
     with subprocess.Popen(mpv_cmd) as process:
-        process.communicate()
+        try:
+            process.communicate()
+        except KeyboardInterrupt:
+            process.terminate()
+            process.wait()
+            raise
     if process.returncode != 0:
         sys.exit(1)
 
@@ -141,6 +154,9 @@ def _main() -> None:
         # Nothing to play, e.g. for --version or an empty text.
         if os.path.exists(mp3_fname) and os.path.getsize(mp3_fname) > 0:
             _play_media(use_mpv, mp3_fname, srt_fname)
+    except KeyboardInterrupt:
+        pr_err("\nOperation canceled.")
+        sys.exit(130)
     finally:
         _cleanup(mp3_fname, srt_fname, keep)
 
