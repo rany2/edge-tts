@@ -5,10 +5,12 @@ import asyncio
 import concurrent.futures
 import json
 import math
+import os
 import threading
 from collections.abc import AsyncGenerator, Callable, Generator, Iterator
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from io import TextIOWrapper
+from pathlib import Path
 from queue import Queue
 from typing import Optional, Union
 from xml.sax.saxutils import escape, unescape
@@ -86,6 +88,30 @@ def check_response(
             f"See {TROUBLESHOOTING_URL}",
             received=received,
         )
+
+
+def _paths_are_same_file(
+    first: Union[str, bytes], second: Union[str, bytes]
+) -> bool:
+    """
+    Whether two output paths name the same file.
+
+    Writing two outputs through separate handles to one file corrupts both,
+    since each handle keeps its own offset. Different spellings of one path,
+    a symlink or hard link to it, and a str/bytes pair naming it all count.
+    Paths that cannot be resolved are left for open() to report.
+    """
+    try:
+        if os.path.samefile(first, second):
+            return True
+    except OSError:
+        pass
+    try:
+        return os.path.normcase(
+            str(Path(os.fsdecode(first)).resolve())
+        ) == os.path.normcase(str(Path(os.fsdecode(second)).resolve()))
+    except (OSError, RuntimeError):
+        return False
 
 
 class Communicate:
@@ -434,6 +460,13 @@ class Communicate:
         metadata_fname: Optional[Union[str, bytes]],
     ) -> Iterator[Callable[[TTSChunk], None]]:
         """Open the output files and yield a function that writes one chunk."""
+        if metadata_fname is not None and _paths_are_same_file(
+            audio_fname, metadata_fname
+        ):
+            raise ValueError(
+                "The audio and metadata output paths refer to the same file; "
+                "write them to different files."
+            )
         metadata: Union[TextIOWrapper, AbstractContextManager[None]] = (
             open(metadata_fname, "w", encoding="utf-8")
             if metadata_fname is not None
