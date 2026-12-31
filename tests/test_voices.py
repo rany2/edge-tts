@@ -6,7 +6,7 @@ from collections.abc import Sequence
 import pytest
 
 from edge_tts.typing import Voice, VoicesManagerVoice
-from edge_tts.voices import VoicesManager
+from edge_tts.voices import VoicesManager, _normalize_voice_tags
 
 
 @pytest.fixture
@@ -56,3 +56,39 @@ def test_create_returns_calling_subclass(sample_voices: list[Voice]) -> None:
 
     manager = asyncio.run(CustomVoicesManager.create(custom_voices=sample_voices))
     assert isinstance(manager, CustomVoicesManager)
+
+
+def test_normalize_voice_tags_fills_missing_and_null() -> None:
+    voices = _normalize_voice_tags(
+        [
+            {"ShortName": "a"},  # type: ignore[list-item]
+            {"ShortName": "b", "VoiceTag": None},  # type: ignore[list-item]
+            {
+                "ShortName": "c",
+                "VoiceTag": {"ContentCategories": None, "VoicePersonalities": None},
+            },  # type: ignore[list-item]
+        ]
+    )
+    for voice in voices:
+        assert voice["VoiceTag"] == {
+            "ContentCategories": [],
+            "VoicePersonalities": [],
+        }
+
+
+def test_normalize_voice_tags_keeps_valid_values() -> None:
+    voices = _normalize_voice_tags(
+        [
+            {
+                "ShortName": "a",
+                "VoiceTag": {
+                    "ContentCategories": ["News"],
+                    "VoicePersonalities": ["Warm"],
+                },
+            }  # type: ignore[list-item]
+        ]
+    )
+    assert voices[0]["VoiceTag"] == {
+        "ContentCategories": ["News"],
+        "VoicePersonalities": ["Warm"],
+    }

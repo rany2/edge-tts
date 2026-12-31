@@ -14,6 +14,27 @@ from .network import SSL_CTX
 from .typing import Voice, VoicesManagerFind, VoicesManagerVoice
 
 
+def _normalize_voice_tags(data: list[Voice]) -> list[Voice]:
+    """Fill in missing voice tag fields with empty defaults.
+
+    The voice list response normally carries a VoiceTag dict with
+    ContentCategories and VoicePersonalities lists, but a null VoiceTag or
+    null list fields would otherwise crash the fill-in below. Replace
+    anything that is not a dict/list with the empty default and keep valid
+    values untouched.
+    """
+    for voice in data:
+        tag = voice.get("VoiceTag")
+        if not isinstance(tag, dict):
+            tag = {}
+            voice["VoiceTag"] = tag
+        if not isinstance(tag.get("ContentCategories"), list):
+            tag["ContentCategories"] = []
+        if not isinstance(tag.get("VoicePersonalities"), list):
+            tag["VoicePersonalities"] = []
+    return data
+
+
 async def __list_voices(
     session: aiohttp.ClientSession, ssl_ctx: ssl.SSLContext, proxy: Optional[str]
 ) -> list[Voice]:
@@ -40,17 +61,7 @@ async def __list_voices(
     ) as url:
         data: list[Any] = json.loads(await url.text())
 
-    for voice in data:
-        if "VoiceTag" not in voice:
-            voice["VoiceTag"] = {}
-
-        if "ContentCategories" not in voice["VoiceTag"]:
-            voice["VoiceTag"]["ContentCategories"] = []
-
-        if "VoicePersonalities" not in voice["VoiceTag"]:
-            voice["VoiceTag"]["VoicePersonalities"] = []
-
-    return data
+    return _normalize_voice_tags(data)
 
 
 async def list_voices(
