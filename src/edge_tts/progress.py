@@ -75,7 +75,9 @@ def render_bar(fraction: float, width: int) -> str:
     Returns:
         str: The bar body, always exactly `width` characters long.
     """
-    filled = fraction * width
+    # Clamp rather than trust the caller: a fraction outside 0..1 would
+    # otherwise produce a bar that is not `width` characters long.
+    filled = min(1.0, max(0.0, fraction)) * width
     whole = int(filled)
     if whole >= width:
         return FULL_BLOCK * width
@@ -271,7 +273,16 @@ class ProgressBar:
         eta = format_time(elapsed / fraction - elapsed) if fraction > 0 else "--:--"
         prefix = f"{int(fraction * 100):3d}%|"
         suffix = f"| {format_bytes(self._audio_bytes)}  {format_time(elapsed)}<{eta}"
-        bar_width = max(MIN_BAR_WIDTH, self._width - len(prefix) - len(suffix))
+        bar_width = self._width - len(prefix) - len(suffix)
+        if bar_width < MIN_BAR_WIDTH:
+            # A narrow terminal (or a long size/time suffix) leaves no room
+            # for the suffix. Drop it instead of letting the line wrap,
+            # which would break the in-place redraw on every render.
+            suffix = ""
+            bar_width = self._width - len(prefix)
+        if bar_width < 0:
+            # Not even the percentage fits; show as much of it as does.
+            return prefix[: max(0, self._width)]
         return prefix + render_bar(fraction, bar_width) + suffix
 
     def _write(self, line: str, end: str = "") -> None:
