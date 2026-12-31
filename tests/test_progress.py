@@ -53,7 +53,7 @@ def test_format_bytes(num_bytes: int, expected: str) -> None:
 
 
 class TestRenderBar:
-    @pytest.mark.parametrize("fraction", [0, 0.01, 0.33, 0.5, 0.999, 1, 1.5])
+    @pytest.mark.parametrize("fraction", [-0.5, 0, 0.01, 0.33, 0.5, 0.999, 1, 1.5])
     def test_always_exact_width(self, fraction: float) -> None:
         assert len(render_bar(fraction, 10)) == 10
 
@@ -116,6 +116,16 @@ class TestProgressBar:
         _bar(stream=stream, width=50).render()
         lines: list[str] = stream.getvalue().split("\r")[1:]
         assert all(len(line) == 50 for line in lines)
+
+    @pytest.mark.parametrize("width", [0, 1, 4, 10, 20, 25])
+    def test_rendered_line_fits_narrow_width(self, width: int) -> None:
+        # A line longer than the terminal wraps, so the next redraw starts
+        # on a new line instead of overwriting the bar. Narrow terminals
+        # must drop the size/time suffix rather than overflow.
+        stream = io.StringIO()
+        _bar(stream=stream, width=width).render()
+        lines = stream.getvalue().split("\r")[1:]
+        assert all(len(line) == width for line in lines)
 
     def test_default_width_is_measured_on_the_stream(
         self, monkeypatch: pytest.MonkeyPatch
