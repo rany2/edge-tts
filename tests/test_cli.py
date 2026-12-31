@@ -201,9 +201,44 @@ def test_first_ctrl_c_interrupts_blocking_read(
         mock.patch("sys.stdout.isatty", return_value=True),
         mock.patch("builtins.input", side_effect=ctrl_c),
         mock.patch("edge_tts.cli._run_tts", run_tts),
+        pytest.raises(SystemExit) as exc,
     ):
         main()
+    # 130 is 128 + SIGINT: a canceled run is not a success for scripts.
+    assert exc.value.code == 130
     run_tts.assert_not_called()
+    err = capsys.readouterr().err
+    assert err.endswith("\nOperation canceled.\n")
+    assert "Traceback" not in err
+
+
+@pytest.mark.parametrize(
+    "argv, target",
+    [
+        pytest.param(
+            ["--text", "hello", "--write-media", "out.mp3"],
+            "_run_tts",
+            id="synthesis",
+        ),
+        pytest.param(["--list-voices"], "_print_voices", id="list-voices"),
+    ],
+)
+def test_ctrl_c_during_run_is_reported_without_a_traceback(
+    argv: list[str], target: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Ctrl+C while the request is in flight cancels it inside
+    # asyncio.run(), which then re-raises KeyboardInterrupt in main().
+    # That used to escape as a full traceback, unlike Ctrl+C at the
+    # confirmation prompt or while reading --file.
+    with (
+        mock.patch("sys.argv", ["edge-tts", *argv]),
+        mock.patch(
+            f"edge_tts.cli.{target}", mock.AsyncMock(side_effect=KeyboardInterrupt)
+        ),
+        pytest.raises(SystemExit) as exc,
+    ):
+        main()
+    assert exc.value.code == 130
     err = capsys.readouterr().err
     assert err.endswith("\nOperation canceled.\n")
     assert "Traceback" not in err
