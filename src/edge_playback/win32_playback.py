@@ -32,11 +32,20 @@ def play_mp3_win32(mp3_fname: str) -> None:
         while True:
             output_buf = create_unicode_buffer(output_buf_size)
             needed = _get_short_path_name_w(long_name, output_buf, output_buf_size)
+            if needed == 0:
+                return long_name
             if output_buf_size >= needed:
                 return output_buf.value
             output_buf_size = needed
 
     mci_send_string_w = windll.winmm.mciSendStringW
+    mci_send_string_w.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.LPWSTR,
+        wintypes.UINT,
+        wintypes.HANDLE,
+    ]
+    mci_send_string_w.restype = wintypes.DWORD
 
     def mci_send(msg: str) -> str:
         """Send MCI command string and return its reply"""
