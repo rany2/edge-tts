@@ -36,6 +36,12 @@ def get_headers_and_data(
         raise TypeError("data must be bytes")
     if header_length < 0 or header_length > len(data):
         raise ValueError("header_length is out of range")
+    if data[header_length : header_length + 2] != b"\r\n":
+        # Without this check a truncated frame, or a header_length that
+        # does not point at the separator, silently loses the bytes the
+        # slice below skips instead of reporting a malformed message,
+        # unlike parse_text_message() and parse_binary_message().
+        raise ValueError("header_length does not point at the header separator")
 
     return _parse_headers(data[:header_length]), data[header_length + 2 :]
 
