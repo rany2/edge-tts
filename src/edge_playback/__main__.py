@@ -112,18 +112,15 @@ def _play_media(use_mpv: bool, mp3_fname: str, srt_fname: Optional[str]) -> None
         sys.exit(1)
 
 
-def _cleanup(mp3_fname: Optional[str], srt_fname: Optional[str], keep: bool) -> None:
-    if keep and mp3_fname is not None:
-        print(f"\nKeeping temporary files: {mp3_fname}", end="")
-        if srt_fname:
-            print(f" and {srt_fname}", end="")
-        print()
+def _cleanup(temp_files: list[str], keep: bool) -> None:
+    if keep:
+        if temp_files:
+            print(f"\nKeeping temporary files: {' and '.join(temp_files)}")
         return
 
-    if mp3_fname is not None and os.path.exists(mp3_fname):
-        os.unlink(mp3_fname)
-    if srt_fname is not None and os.path.exists(srt_fname):
-        os.unlink(srt_fname)
+    for fname in temp_files:
+        if os.path.exists(fname):
+            os.unlink(fname)
 
 
 def _main() -> None:
@@ -132,17 +129,23 @@ def _main() -> None:
 
     debug = os.environ.get("EDGE_PLAYBACK_DEBUG") is not None
     keep = os.environ.get("EDGE_PLAYBACK_KEEP_TEMP") is not None
-    mp3_fname = os.environ.get("EDGE_PLAYBACK_MP3_FILE")
-    srt_fname = os.environ.get("EDGE_PLAYBACK_SRT_FILE")
+    user_mp3 = os.environ.get("EDGE_PLAYBACK_MP3_FILE")
+    user_srt = os.environ.get("EDGE_PLAYBACK_SRT_FILE")
 
+    mp3_fname, srt_fname = _create_temp_files(use_mpv, user_mp3, user_srt, debug)
+    # Files named by the user are theirs to keep; only delete our own.
+    temp_files = [
+        fname
+        for fname, user_fname in ((mp3_fname, user_mp3), (srt_fname, user_srt))
+        if fname and not user_fname
+    ]
     try:
-        mp3_fname, srt_fname = _create_temp_files(use_mpv, mp3_fname, srt_fname, debug)
         _run_edge_tts(edge_tts, mp3_fname, srt_fname, tts_args)
         # Nothing to play, e.g. for --version or an empty text.
         if os.path.exists(mp3_fname) and os.path.getsize(mp3_fname) > 0:
             _play_media(use_mpv, mp3_fname, srt_fname)
     finally:
-        _cleanup(mp3_fname, srt_fname, keep)
+        _cleanup(temp_files, keep)
 
 
 if __name__ == "__main__":

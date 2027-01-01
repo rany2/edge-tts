@@ -120,3 +120,37 @@ def test_main_plays_only_when_there_is_audio(audio: bytes) -> None:
         _main()
     assert play.called == bool(audio)
     assert not os.path.exists(media[0])
+
+
+@pytest.mark.parametrize("keep", [False, True])
+@pytest.mark.parametrize("user_files", [(), ("MP3",), ("SRT",), ("MP3", "SRT")])
+def test_main_deletes_only_its_own_files(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    user_files: tuple[str, ...],
+    keep: bool,
+) -> None:
+    temp_dir = tmp_path / "temp"
+    temp_dir.mkdir()
+    monkeypatch.setattr("tempfile.tempdir", str(temp_dir))
+    monkeypatch.delenv("EDGE_PLAYBACK_KEEP_TEMP", raising=False)
+    if keep:
+        monkeypatch.setenv("EDGE_PLAYBACK_KEEP_TEMP", "1")
+    for kind in ("MP3", "SRT"):
+        monkeypatch.delenv(f"EDGE_PLAYBACK_{kind}_FILE", raising=False)
+    for kind in user_files:
+        path = tmp_path / f"user.{kind.lower()}"
+        path.write_bytes(b"data")
+        monkeypatch.setenv(f"EDGE_PLAYBACK_{kind}_FILE", str(path))
+
+    with (
+        mock.patch("sys.argv", ["edge-playback", "--mpv", "--text", "hi"]),
+        mock.patch("edge_playback.__main__._check_deps", return_value="edge-tts"),
+        mock.patch("edge_playback.__main__._run_edge_tts"),
+        mock.patch("edge_playback.__main__._play_media"),
+    ):
+        _main()
+
+    for kind in user_files:
+        assert (tmp_path / f"user.{kind.lower()}").read_bytes() == b"data"
+    assert len(list(temp_dir.iterdir())) == (2 - len(user_files) if keep else 0)
