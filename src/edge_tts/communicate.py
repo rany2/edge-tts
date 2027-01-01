@@ -35,7 +35,7 @@ from .exceptions import (
     UnknownResponse,
     WebSocketError,
 )
-from .network import SSL_CTX, ws_receive_timeout
+from .network import SSL_CTX, ws_proxy_from_env, ws_receive_timeout
 from .protocol import (
     connect_id,
     date_to_string,
@@ -217,6 +217,14 @@ class Communicate:
         )
         self.state["chunk_audio_bytes"] = 0
 
+    async def __get_proxy(self) -> Optional[str]:
+        """Return the proxy to pass to ws_connect()."""
+        # A caller's own connector may already go through a proxy (e.g. SOCKS).
+        if self.proxy is not None or self.connector is not None:
+            return self.proxy
+        # Off the event loop, as reading the system settings can block.
+        return await asyncio.to_thread(ws_proxy_from_env, WSS_URL)
+
     async def __stream(self) -> AsyncGenerator[TTSChunk, None]:
         async def send_command_request() -> None:
             """Sends the command request to the service."""
@@ -274,7 +282,7 @@ class Communicate:
                 f"&Sec-MS-GEC={DRM.generate_sec_ms_gec()}"
                 f"&Sec-MS-GEC-Version={SEC_MS_GEC_VERSION}",
                 compress=15,
-                proxy=self.proxy,
+                proxy=await self.__get_proxy(),
                 headers=DRM.headers_with_muid(WSS_HEADERS),
                 ssl=SSL_CTX,
                 **ws_receive_timeout(self.receive_timeout),
