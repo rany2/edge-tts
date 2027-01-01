@@ -1,7 +1,9 @@
 """Networking helpers shared by the TTS and voice list clients."""
 
 import ssl
-from typing import Any
+from typing import Any, Optional
+from urllib.parse import urlsplit
+from urllib.request import getproxies, proxy_bypass
 
 import aiohttp
 import certifi
@@ -24,3 +26,23 @@ def ws_receive_timeout(receive_timeout: int) -> dict[str, Any]:
             )
         }
     return {"receive_timeout": receive_timeout}
+
+
+def ws_proxy_from_env(url: str) -> Optional[str]:
+    """Return the HTTPS proxy from the environment to use for a wss:// URL.
+
+    With trust_env, aiohttp looks a proxy up by the exact URL scheme, so only
+    WSS_PROXY applies to wss://. HTTPS_PROXY and the system proxy on Windows and
+    macOS, which has no WebSocket entry, would be ignored. RFC 6455 section 4.1
+    recommends the HTTPS proxy when there is no separate one for WebSockets.
+    """
+    proxies = getproxies()
+    proxy = proxies.get("https")
+    if (
+        proxy is None
+        or "wss" in proxies  # aiohttp applies this one itself
+        or not proxy.lower().startswith("http://")  # as with trust_env
+        or proxy_bypass(urlsplit(url).hostname or "")
+    ):
+        return None
+    return proxy
