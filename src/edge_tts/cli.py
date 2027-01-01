@@ -3,8 +3,10 @@
 import argparse
 import asyncio
 import codecs
+import os
 import sys
-from typing import BinaryIO, Optional, TextIO
+from collections.abc import Coroutine
+from typing import Any, BinaryIO, Optional, TextIO
 
 from tabulate import tabulate
 
@@ -192,6 +194,22 @@ async def _run_tts(args: CLIArgs) -> None:
             sub_file.close()
 
 
+def _run(operation: Coroutine[Any, Any, None]) -> None:
+    """Run the operation, exiting quietly if whatever reads our output is gone.
+
+    For example, when the player that the audio is piped to is closed.
+    """
+    try:
+        asyncio.run(operation)
+        # Flush here, as a failure to flush at exit can't be caught.
+        sys.stdout.flush()
+    except BrokenPipeError:
+        # Python flushes stdout again at exit, so give it somewhere to go. See
+        # https://docs.python.org/3/library/signal.html#note-on-sigpipe
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        sys.exit(1)
+
+
 def main() -> None:
     """Parse the arguments and run the requested operation."""
     parser = argparse.ArgumentParser(
@@ -234,7 +252,7 @@ def main() -> None:
     args = parser.parse_args(namespace=CLIArgs())
 
     if args.list_voices:
-        asyncio.run(_print_voices(proxy=args.proxy))
+        _run(_print_voices(proxy=args.proxy))
         return
 
     # Read the text and ask for confirmation before starting the event loop.
@@ -248,7 +266,7 @@ def main() -> None:
         return
 
     if args.text is not None and _confirm_terminal_output(args):
-        asyncio.run(_run_tts(args))
+        _run(_run_tts(args))
 
 
 if __name__ == "__main__":

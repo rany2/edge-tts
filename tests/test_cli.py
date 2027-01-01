@@ -4,6 +4,8 @@ import asyncio
 import io
 import os
 import signal
+import subprocess
+import sys
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Optional
@@ -237,3 +239,57 @@ def test_progress_follows_text_with_control_characters(tmp_path: Path) -> None:
     ):
         asyncio.run(_run_tts(args))
     assert bars[0].text_fraction == 1.0
+
+
+# Replaces the requests to the service with a canned response.
+_FAKE_CLI = """
+import sys
+from edge_tts import cli
+
+chunks = int(sys.argv.pop(1))
+
+async def stream(self):
+    for _ in range(chunks):
+        yield {"type": "audio", "data": b"audio" * 100}
+
+async def list_voices(*, proxy):
+    return [{
+        "ShortName": "en-US-EmmaNeural",
+        "Gender": "Female",
+        "VoiceTag": {"ContentCategories": [], "VoicePersonalities": []},
+    }]
+
+cli.Communicate.stream = stream
+cli.list_voices = list_voices
+cli.main()
+"""
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="Windows reports closed pipes differently"
+)
+@pytest.mark.parametrize(
+    "argv",
+    [
+        pytest.param(["1", "--text", "hello"], id="fails-on-flush"),
+        pytest.param(["1000", "--text", "hello"], id="fails-on-write"),
+        pytest.param(["0", "--list-voices"], id="list-voices"),
+    ],
+)
+def test_closed_output_pipe_exits_without_traceback(argv: list[str]) -> None:
+    # Like `edge-tts ... | mpv -` when mpv is closed before the end.
+    read_fd, write_fd = os.pipe()
+    os.close(read_fd)
+    try:
+        result = subprocess.run(
+            [sys.executable, "-c", _FAKE_CLI, *argv],
+            stdin=subprocess.DEVNULL,
+            stdout=write_fd,
+            stderr=subprocess.PIPE,
+            text=True,
+            check=False,
+        )
+    finally:
+        os.close(write_fd)
+    assert result.stderr == ""
+    assert result.returncode == 1
