@@ -47,6 +47,20 @@ class TestGetHeadersAndData:
         with pytest.raises(ValueError):
             get_headers_and_data(b"NotAHeader\r\n\r\n", 10)
 
+    @pytest.mark.parametrize(
+        "message",
+        [
+            b"Path:audio",  # truncated: no separator at all
+            b"Path:audio\r",  # truncated inside the separator
+            b"Path:audioX",  # the skipped bytes are body, not a separator
+            b"Path:audio\n\nBODY",  # LF-only separator
+            b"Path:audio\rXBODY",  # separator is not CRLF
+        ],
+    )
+    def test_rejects_missing_header_separator(self, message: bytes) -> None:
+        with pytest.raises(ValueError):
+            get_headers_and_data(message, len(b"Path:audio"))
+
 
 class TestParseMessages:
     def test_parse_text_message(self) -> None:
