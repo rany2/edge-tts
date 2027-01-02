@@ -185,6 +185,48 @@ def test_finished_without_audio_is_not_retried(serve: Any) -> None:
 
 
 @pytest.mark.parametrize(
+    ("text", "first", "second"),
+    [
+        pytest.param(
+            "word " * 818 + "\n" + "-" * 10, COMPLETE, NO_AUDIO, id="last chunk"
+        ),
+        pytest.param("---\n" + "word " * 819, NO_AUDIO, COMPLETE, id="first chunk"),
+        pytest.param("word " * 818 + "\n>>>", COMPLETE, NO_AUDIO, id="escaped"),
+    ],
+)
+def test_silent_punctuation_chunk_does_not_fail_long_text(
+    serve: Callable[[list[SimpleNamespace], list[SimpleNamespace]], dict[str, int]],
+    text: str,
+    first: list[SimpleNamespace],
+    second: list[SimpleNamespace],
+) -> None:
+    # Regression test: most voices return no audio for a line of dashes, which
+    # used to fail the whole text if splitting left that line on its own.
+    calls = serve(first, second)
+    assert run(collect(Communicate(text))) == b"MP3DATA"
+    assert calls["connections"] == 2
+
+
+@pytest.mark.parametrize(
+    ("text", "first"),
+    [
+        pytest.param("word " * 1000, COMPLETE, id="words"),
+        pytest.param("---", NO_AUDIO, id="only punctuation"),
+        pytest.param("---\n" * 1500, NO_AUDIO, id="long punctuation"),
+    ],
+)
+def test_missing_speech_raises(
+    serve: Callable[[list[SimpleNamespace], list[SimpleNamespace]], dict[str, int]],
+    text: str,
+    first: list[SimpleNamespace],
+) -> None:
+    serve(first, NO_AUDIO)
+    with pytest.raises(NoAudioReceived) as exc_info:
+        run(collect(Communicate(text)))
+    assert exc_info.value.received == ("response", "turn.start", "turn.end")
+
+
+@pytest.mark.parametrize(
     "text", ["", " \r\n\t", "\x0b"], ids=["empty", "whitespace", "control"]
 )
 def test_blank_text_raises_without_a_request(

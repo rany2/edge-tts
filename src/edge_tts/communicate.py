@@ -390,6 +390,9 @@ class Communicate:
             raise RuntimeError("stream can only be called once.")
         self.state["stream_was_called"] = True
 
+        # The error for a chunk that was skipped because it has nothing to speak.
+        silent_chunk_error: Optional[NoAudioReceived] = None
+
         # Stream the audio and metadata from the service.
         for self.state["partial_text"] in self.texts:  # noqa: B020
             drm_retried = False
@@ -415,6 +418,15 @@ class Communicate:
                         raise
                     await asyncio.sleep(self.retry_delay * 2**retries)
                     retries += 1
+                except NoAudioReceived as e:
+                    # Splitting can leave punctuation on its own, such as a line
+                    # of dashes. Most voices are silent for it, which must not
+                    # fail the rest of the text. Missing words still do.
+                    chunk_text = unescape(self.state["partial_text"].decode("utf-8"))
+                    if any(char.isalnum() for char in chunk_text):
+                        raise
+                    silent_chunk_error = e
+                    break
                 finally:
                     # If the caller stops early, close the connection now
                     # rather than whenever the inner generator is collected.
@@ -426,6 +438,10 @@ class Communicate:
                 "The text is empty or contains only whitespace, so there is nothing "
                 f"to speak. See {TROUBLESHOOTING_URL}"
             )
+
+        # No chunk had any audio, so there is no speech to return.
+        if silent_chunk_error is not None and not self.state["cumulative_audio_bytes"]:
+            raise silent_chunk_error
 
     @contextmanager
     def __open_outputs(
